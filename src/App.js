@@ -1,3 +1,4 @@
+import { recommendationEvidence, marketPerformance } from "./services/recommendationEvidenceService";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { fetchNewBets, fetchSheetData } from "./utils/fetchSheetData";
 import { applyFilters } from "./utils/dataProcessingUtils";
@@ -45,13 +46,6 @@ import {
   applyEarlySeasonScoreAdjustments,
   capEarlySeasonConfidence,
 } from "./services/earlySeasonService";
-import {
-  fetchPredictionCalibration,
-  getSegmentedAccuracyAdjustment,
-  applyLearningScoreAdjustments,
-  enforceLearningStakePick,
-  applyConfidenceCalibrationToCard,
-} from "./services/predictionCalibrationService";
 import {
   teamsMatch as teamsMatchNames,
   isTeamNameBlacklisted,
@@ -173,7 +167,6 @@ function App() {
   const [isSavingBetslip, setIsSavingBetslip] = useState(false);
   const [comparisonResults, setComparisonResults] = useState(null);
   const [isComparing, setIsComparing] = useState(false);
-  const [predictionCalibration, setPredictionCalibration] = useState(null);
   // eslint-disable-next-line no-unused-vars
   const [scoringSortConfig, setScoringSortConfig] = useState({
     key: "totalGames",
@@ -1217,68 +1210,6 @@ function App() {
     );
   };
 
-  // Calculate team-specific bet type performance (win rates for each bet type for a specific team)
-  const getTeamBetTypePerformance = (teamName, country, league, betType) => {
-    if (!bets || bets.length === 0) return null;
-
-    const deduplicatedBets = getDeduplicatedBetsForAnalysis;
-    const betsWithResults = deduplicatedBets.filter(
-      (b) => b.RESULT && b.RESULT.trim() !== "",
-    );
-
-    // Filter bets for this specific team in this league/country
-    let teamBets = [];
-
-    if (betType === "Straight Win") {
-      teamBets = betsWithResults.filter(
-        (b) =>
-          b.TEAM_INCLUDED === teamName &&
-          b.COUNTRY === country &&
-          b.LEAGUE === league &&
-          (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-          !b.BET_TYPE?.toLowerCase().includes("double chance") &&
-          !b.BET_TYPE?.toLowerCase().includes("over") &&
-          !b.BET_TYPE?.toLowerCase().includes("under"),
-      );
-    } else if (betType === "Double Chance") {
-      teamBets = betsWithResults.filter(
-        (b) =>
-          b.TEAM_INCLUDED === teamName &&
-          b.COUNTRY === country &&
-          b.LEAGUE === league &&
-          b.BET_TYPE &&
-          b.BET_TYPE.toLowerCase().includes("double chance"),
-      );
-    } else if (betType === "Double Chance 12") {
-      teamBets = []; // DC 12 has no single team
-    } else if (betType === "Over/Under") {
-      teamBets = betsWithResults.filter(
-        (b) =>
-          b.TEAM_INCLUDED === teamName &&
-          b.COUNTRY === country &&
-          b.LEAGUE === league &&
-          b.BET_TYPE &&
-          (b.BET_TYPE.toLowerCase().includes("over") ||
-            b.BET_TYPE.toLowerCase().includes("under")),
-      );
-    }
-
-    if (teamBets.length === 0) return null;
-
-    const wins = teamBets.filter((b) =>
-      b.RESULT.toLowerCase().includes("win"),
-    ).length;
-    const winRate = wins / teamBets.length;
-    const wilsonScore = calculateWilsonScore(wins, teamBets.length);
-
-    return {
-      winRate: winRate,
-      wilsonRate: wilsonScore,
-      totalBets: teamBets.length,
-      wins: wins,
-    };
-  };
-
   // Calculate your overall league performance (all bets in that league regardless of team)
   // Used to factor in whether you tend to do well or poorly when betting on a specific league
   const getLeaguePerformance = (country, league) => {
@@ -1337,134 +1268,6 @@ function App() {
       totalBets: countryBets.length,
       wins: wins,
     };
-  };
-
-  // Calculate data-driven multipliers based on historical bet type performance
-  const calculateBetTypeMultipliers = () => {
-    if (!bets || bets.length === 0) {
-      // Default multipliers if no data
-      return {
-        straightWin: 1.0,
-        doubleChance: 0.9,
-        doubleChance12: 0.9,
-        overUnder: 0.95,
-      };
-    }
-
-    // Filter bets with results
-    const betsWithResults = bets.filter(
-      (b) => b.RESULT && b.RESULT.trim() !== "",
-    );
-
-    // Calculate win rates for each bet type
-    const straightWinBets = betsWithResults.filter(
-      (b) =>
-        (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-        !b.BET_TYPE?.toLowerCase().includes("double chance") &&
-        !b.BET_TYPE?.toLowerCase().includes("over") &&
-        !b.BET_TYPE?.toLowerCase().includes("under"),
-    );
-    const straightWinWins = straightWinBets.filter((b) =>
-      b.RESULT.toLowerCase().includes("win"),
-    ).length;
-    const straightWinRate =
-      straightWinBets.length > 0 ? straightWinWins / straightWinBets.length : 0;
-
-    const doubleChanceBets = betsWithResults.filter(
-      (b) => b.BET_TYPE && b.BET_TYPE.toLowerCase().includes("double chance"),
-    );
-    const doubleChanceWins = doubleChanceBets.filter((b) =>
-      b.RESULT.toLowerCase().includes("win"),
-    ).length;
-    const doubleChanceRate =
-      doubleChanceBets.length > 0
-        ? doubleChanceWins / doubleChanceBets.length
-        : 0;
-
-    const overUnderBets = betsWithResults.filter(
-      (b) =>
-        b.BET_TYPE &&
-        (b.BET_TYPE.toLowerCase().includes("over") ||
-          b.BET_TYPE.toLowerCase().includes("under")),
-    );
-    const overUnderWins = overUnderBets.filter((b) =>
-      b.RESULT.toLowerCase().includes("win"),
-    ).length;
-    const overUnderRate =
-      overUnderBets.length > 0 ? overUnderWins / overUnderBets.length : 0;
-
-    // Find the highest win rate to use as baseline
-    const maxRate = Math.max(
-      straightWinRate,
-      doubleChanceRate,
-      overUnderRate,
-      0.5,
-    ); // Minimum 0.5 to avoid division issues
-
-    // Calculate small multiplier adjustments (±3-5% max)
-    // Instead of normalizing to best = 1.0 (which creates large differences),
-    // use small adjustments based on performance difference from the best
-    // This keeps confidence as the primary ranking factor, with multipliers as a small boost
-    const maxMultiplierBoost = 0.05; // Maximum 5% boost for best performing type
-    const maxMultiplierPenalty = 0.05; // Maximum 5% penalty for worst performing type
-
-    // Calculate performance difference from best (in decimal form, e.g., 0.75 - 0.65 = 0.10 = 10%)
-    const straightWinDiff = straightWinRate - maxRate;
-    const doubleChanceDiff = doubleChanceRate - maxRate;
-    const overUnderDiff = overUnderRate - maxRate;
-
-    // Convert difference to small multiplier adjustment
-    // Use a scaling factor to keep adjustments small (e.g., 0.5 = 50% of difference becomes multiplier adjustment)
-    // Example: If Double Chance wins 75% and Straight Win wins 65% (10% difference = 0.10),
-    // multiplier adjustment = 0.10 * 0.5 = 0.05, so Straight Win gets 0.95 multiplier
-    // This creates a 5% difference instead of the full 10%, keeping confidence as primary factor
-    const adjustmentScale = 0.5; // Scale down the adjustment (50% of the difference)
-
-    const multipliers = {
-      straightWin:
-        straightWinBets.length >= 10
-          ? Math.max(
-              1.0 - maxMultiplierPenalty,
-              Math.min(
-                1.0 + maxMultiplierBoost,
-                1.0 + straightWinDiff * adjustmentScale,
-              ),
-            )
-          : 1.0, // Default to 1.0 if insufficient data
-      doubleChance:
-        doubleChanceBets.length >= 10
-          ? Math.max(
-              1.0 - maxMultiplierPenalty,
-              Math.min(
-                1.0 + maxMultiplierBoost,
-                1.0 + doubleChanceDiff * adjustmentScale,
-              ),
-            )
-          : 1.0, // Default to 1.0 if insufficient data (no bias)
-      // DC 12 uses same multiplier as DC (no separate 12 bet history)
-      doubleChance12:
-        doubleChanceBets.length >= 10
-          ? Math.max(
-              1.0 - maxMultiplierPenalty,
-              Math.min(
-                1.0 + maxMultiplierBoost,
-                1.0 + doubleChanceDiff * adjustmentScale,
-              ),
-            )
-          : 1.0,
-      overUnder:
-        overUnderBets.length >= 10
-          ? Math.max(
-              1.0 - maxMultiplierPenalty,
-              Math.min(
-                1.0 + maxMultiplierBoost,
-                1.0 + overUnderDiff * adjustmentScale,
-              ),
-            )
-          : 1.0, // Default to 1.0 if insufficient data (no bias)
-    };
-
-    return multipliers;
   };
 
   // Helper function to get odds performance notification for a recommendation
@@ -1881,10 +1684,9 @@ function App() {
     };
   };
 
-  const generateBetRecommendations = (analysisResults, calibration = null) => {
+  const generateBetRecommendations = (analysisResults) => {
     if (!analysisResults || analysisResults.length === 0) return [];
 
-    const calibrationData = calibration ?? predictionCalibration;
 
     // Phase 1: validate match evidence separately from individual betting records.
     // Market calculations migrate to this dataset in their respective phases.
@@ -1903,7 +1705,6 @@ function App() {
     const teamOddsAnalytics = getTeamOddsAnalytics(deduplicatedBets);
 
     // Calculate data-driven multipliers based on historical performance
-    const betTypeMultipliers = calculateBetTypeMultipliers();
 
     // Include all bets (including "Avoid" ones) and sort by confidence
     const sortedBets = analysisResults.sort(
@@ -2141,7 +1942,7 @@ function App() {
           recommendation: overUnderRecommendation,
           riskLevel: "Medium",
         },
-      ];
+      ].map(option => ({...option, recommendation: recommendationEvidence(option.recommendation)}));
 
       // Helper function to determine which team is being bet on for each recommendation
       const getTeamForRecommendation = (rec) => {
@@ -2175,118 +1976,14 @@ function App() {
         if (rec.type === "Double Chance 12") {
           return null;
         }
-        // For Over/Under, we can't determine a specific team, so use the team from the original bet
-        if (rec.type === "Over/Under") {
-          return bet.TEAM_INCLUDED || homeTeam;
-        }
-        return bet.TEAM_INCLUDED || homeTeam;
+        return null;
       };
 
       // Calculate risk-adjusted scores for ranking using data-driven multipliers
       // Use underlying Wilson rate when confidence is capped at 10.0 to preserve actual confidence levels
       const rankedBets = allBets.map((betOption) => {
-        let baseScore = betOption.recommendation.confidence;
-
-        // If confidence is capped at 100%, use underlying Wilson rate for ranking
-        // This preserves the actual confidence difference when multiple bets are maxed out
-        // Example: Straight Win with 95% Wilson (capped to 100%) vs Double Chance with 85% Wilson (capped to 100%)
-        // We want to use 95% vs 85% for ranking, not 100% vs 100%
-        if (baseScore >= 100.0) {
-          // Check for Wilson rate in different fields based on bet type
-          // Wilson rates are already in percentage form (0-100%)
-          if (betOption.recommendation.wilsonWinRate !== undefined) {
-            // Straight Win or Double Chance: use wilsonWinRate (already percentage)
-            baseScore = betOption.recommendation.wilsonWinRate;
-          } else if (betOption.recommendation.overWilsonRate !== undefined) {
-            // Over/Under: use overWilsonRate or underWilsonRate (already percentage)
-            baseScore = betOption.recommendation.overWilsonRate
-              ? betOption.recommendation.overWilsonRate
-              : betOption.recommendation.underWilsonRate || 0;
-          }
-          // If no Wilson rate available, keep using capped confidence (shouldn't happen)
-        }
-
-        let adjustedScore = baseScore;
-
-        // Soft personal-signal nudges (kept): global bet-type, calibration, team×market, league/country.
-        // Removed for accuracy: day-of-week, SW form/gap boost, stake-pick risk×1.03, double opponent strength.
-        if (betOption.type === "Straight Win") {
-          adjustedScore *= betTypeMultipliers.straightWin;
-        } else if (betOption.type === "Double Chance") {
-          adjustedScore *= betTypeMultipliers.doubleChance;
-        } else if (betOption.type === "Double Chance 12") {
-          adjustedScore *= betTypeMultipliers.doubleChance12;
-        } else if (betOption.type === "Over/Under") {
-          adjustedScore *= betTypeMultipliers.overUnder;
-        }
-
-        // Soft nudge from segmented system prediction accuracy (min sample gated)
-        const calibAdj = getSegmentedAccuracyAdjustment(
-          betOption.type,
-          country,
-          league,
-          calibrationData,
-        );
-        adjustedScore *= calibAdj.multiplier;
-
-        // Factor in team-specific bet type performance for ranking
-        // This ensures teams that perform better on specific bet types rank higher for those bet types
         const teamForBet = getTeamForRecommendation(betOption);
-        if (
-          teamForBet &&
-          betOption.recommendation.bet !== "AVOID" &&
-          betOption.recommendation.bet !== "No clear winner"
-        ) {
-          const teamPerformance = getTeamBetTypePerformance(
-            teamForBet,
-            country,
-            league,
-            betOption.type,
-          );
-
-          if (teamPerformance && teamPerformance.totalBets >= 3) {
-            // Factor in team-specific performance
-            // If team has good performance (win rate > 50%), boost the score
-            // If team has poor performance (win rate < 40%), penalize the score
-            const performanceMultiplier =
-              teamPerformance.winRate >= 0.5
-                ? 1.0 + (teamPerformance.winRate - 0.5) * 0.4 // Boost up to 20% for 100% win rate
-                : 1.0 - (0.5 - teamPerformance.winRate) * 0.6; // Penalize up to 30% for 0% win rate
-
-            // Apply multiplier, but cap the impact
-            adjustedScore =
-              adjustedScore *
-              Math.max(0.7, Math.min(1.2, performanceMultiplier));
-
-            // Add sample size bonus (more bets = more reliable)
-            if (teamPerformance.totalBets >= 10) {
-              adjustedScore *= 1.05; // 5% bonus for 10+ bets
-            } else if (teamPerformance.totalBets >= 5) {
-              adjustedScore *= 1.02; // 2% bonus for 5+ bets
-            }
-          } else if (teamPerformance && teamPerformance.totalBets < 3) {
-            // Insufficient data - small penalty
-            adjustedScore *= 0.95;
-          }
-        }
-
-        // Factor in your overall league performance (do you tend to win/lose when betting on this league?)
-        const leaguePerformance = getLeaguePerformance(country, league);
-        const countryPerformance = getCountryPerformance(country);
-        const perfToUse = leaguePerformance?.totalBets >= 5
-          ? leaguePerformance
-          : countryPerformance?.totalBets >= 5
-            ? countryPerformance
-            : null;
-        if (perfToUse) {
-          const winRate = perfToUse.winRate;
-          const perfMultiplier =
-            winRate >= 0.5
-              ? Math.min(1.08, 1.0 + (winRate - 0.5) * 0.4) // Up to 8% boost for 70%+ win rate
-              : Math.max(0.8, 1.0 - (0.5 - winRate) * 0.6); // Up to 20% penalty for poor performance
-          adjustedScore = adjustedScore * perfMultiplier;
-        }
-
+        const adjustedScore = betOption.recommendation.rankingScore;
         // Hard rules last so soft nudges cannot resurrect a cut market:
         // loss patterns, odds band, early season.
         const teamBlacklisted = teamForBet
@@ -2323,30 +2020,18 @@ function App() {
           adjustedScore: oddsBandAdj.adjustedScore,
           earlySeasonInfo,
         });
-        const learningAdj = applyLearningScoreAdjustments({
-          type: betOption.type,
-          adjustedScore: earlyAdj.adjustedScore,
-          country,
-          league,
-          calibration: calibrationData,
-        });
-        const scoreAfterRules = learningAdj.adjustedScore;
-        const displayNotes = [
-          ...lossAdj.notes,
-          ...oddsBandAdj.notes,
-          ...earlyAdj.notes,
-          ...learningAdj.notes,
-          ...(calibAdj.note ? [calibAdj.note] : []),
-        ];
-
+        const scoreAfterRules = betOption.recommendation.eligible ? earlyAdj.adjustedScore : 0;
+        const displayNotes = [...lossAdj.notes,...oddsBandAdj.notes,...earlyAdj.notes];
         return {
           ...betOption,
           adjustedScore: scoreAfterRules,
           teamForBet: teamForBet, // Store for later use in Best Bet / stake pick
           lossRuleNotes: displayNotes,
-          calibrationNote: calibAdj.note || null,
-          calibrationMultiplier: calibAdj.multiplier,
-          learningAction: learningAdj.action,
+          calibrationNote: null,
+          calibrationMultiplier: 1,
+          learningAction: null,
+          marketPerformance: marketPerformance(deduplicatedBets,country,league,betOption.type),
+          teamPerformance: teamForBet ? marketPerformance(deduplicatedBets,country,league,betOption.type,teamForBet) : null,
         };
       });
 
@@ -2401,29 +2086,7 @@ function App() {
       // Opponent strength stays in market confidence only (no second pass here).
       const bestBetScores = rankedBets.map((betOption) => {
         const teamForBet = betOption.teamForBet; // Already calculated during ranking
-        let bestBetScore = betOption.adjustedScore; // Start with adjusted score (already includes team-specific performance)
-
-        // Factor in odds value using the backed team's price (ODDS1 home / ODDS2 away),
-        // not always ODDS1 — away favorites were getting a fake EV boost from the dog's price.
-        const backedOdds = getBackedTeamOdds(
-          bet,
-          teamForBet,
-          homeTeam,
-          awayTeam,
-        );
-        const recommendationOdds =
-          backedOdds != null && backedOdds > 1 ? backedOdds : odds;
-        const impliedProbability = 1 / recommendationOdds;
-        const confidenceProbability = betOption.recommendation.confidence / 100;
-
-        // Light value nudge (capped) — confidence vs backed price
-        const valueMultiplier =
-          confidenceProbability > impliedProbability
-            ? 1.0 + (confidenceProbability - impliedProbability) * 0.2
-            : 1.0 - (impliedProbability - confidenceProbability) * 0.15;
-
-        bestBetScore =
-          bestBetScore * Math.max(0.9, Math.min(1.15, valueMultiplier));
+        const bestBetScore = betOption.adjustedScore; // Start with adjusted score (already includes team-specific performance)
 
         return {
           ...betOption,
@@ -2456,20 +2119,6 @@ function App() {
       if (bandPick.notes.length > 0) {
         bestBet.lossRuleNotes = [
           ...new Set([...(bestBet.lossRuleNotes || []), ...bandPick.notes]),
-        ];
-      }
-
-      const learningPick = enforceLearningStakePick({
-        stakePick: bestBet,
-        rankedOptions: bestBetScores,
-        country,
-        league,
-        calibration: calibrationData,
-      });
-      bestBet = learningPick.stakePick;
-      if (learningPick.notes.length > 0) {
-        bestBet.lossRuleNotes = [
-          ...new Set([...(bestBet.lossRuleNotes || []), ...learningPick.notes]),
         ];
       }
 
@@ -2567,31 +2216,8 @@ function App() {
 
       // Stake pick = bestBet (single decision). Primary/Secondary/Tertiary are alternatives.
       // Learn from prediction accuracy: blend confidence toward empirical hit rates.
-      let calibratedBest = applyConfidenceCalibrationToCard(
-        bestBet,
-        country,
-        league,
-        calibrationData,
-      );
-      let calibratedPrimary = applyConfidenceCalibrationToCard(
-        primary,
-        country,
-        league,
-        calibrationData,
-      );
-      let calibratedSecondary = applyConfidenceCalibrationToCard(
-        secondary,
-        country,
-        league,
-        calibrationData,
-      );
-      let calibratedTertiary = applyConfidenceCalibrationToCard(
-        tertiary,
-        country,
-        league,
-        calibrationData,
-      );
-
+      let calibratedBest = bestBet;
+      const calibratedPrimary = primary, calibratedSecondary = secondary, calibratedTertiary = tertiary;
       const stakeConfidence = capEarlySeasonConfidence(
         calibratedBest?.recommendation?.confidence ?? confidence,
         earlySeasonInfo,
@@ -2669,7 +2295,6 @@ function App() {
     if (analysisResults && analysisResults.length > 0) {
       const recommendations = generateBetRecommendations(
         analysisResults,
-        predictionCalibration,
       );
       setBetRecommendations(recommendations);
     }
@@ -3441,11 +3066,9 @@ function App() {
       setAnalysisResults(results);
 
       // Load segmented accuracy for ranking nudges (fails soft → no change)
-      const calibration = await fetchPredictionCalibration();
-      setPredictionCalibration(calibration);
 
       // Generate bet recommendations using the local function
-      const recommendations = generateBetRecommendations(results, calibration);
+      const recommendations = generateBetRecommendations(results);
       setBetRecommendations(recommendations);
     } catch (error) {
       console.error("Error analyzing new bets:", error);
