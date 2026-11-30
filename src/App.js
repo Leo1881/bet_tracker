@@ -2728,57 +2728,6 @@ function App() {
     return Math.max(0.85, Math.min(1.15, multiplier));
   };
 
-  // Get opponent status description for reasoning
-  const getOpponentStatusDescription = (
-    opponentPosition,
-    opponentRecentForm,
-  ) => {
-    const statusParts = [];
-
-    if (opponentPosition) {
-      const pos = parseInt(opponentPosition);
-      if (pos <= 3) {
-        statusParts.push(`top 3`);
-      } else if (pos <= 6) {
-        statusParts.push(`top 6`);
-      } else if (pos >= 15) {
-        statusParts.push(`bottom 3`);
-      } else if (pos >= 12) {
-        statusParts.push(`bottom half`);
-      }
-    }
-
-    if (opponentRecentForm) {
-      const { wins, draws, losses } = opponentRecentForm;
-      const totalGames = wins + draws + losses;
-
-      if (totalGames >= 3) {
-        const formScore = (wins + 0.5 * draws) / totalGames;
-        if (formScore < 0.3) {
-          statusParts.push(
-            `struggling form (${wins}W-${draws}D-${losses}L in last 5)`,
-          );
-        } else if (formScore < 0.4) {
-          statusParts.push(
-            `poor form (${wins}W-${draws}D-${losses}L in last 5)`,
-          );
-        } else if (formScore > 0.7) {
-          statusParts.push(
-            `strong form (${wins}W-${draws}D-${losses}L in last 5)`,
-          );
-        } else if (formScore > 0.6) {
-          statusParts.push(
-            `good form (${wins}W-${draws}D-${losses}L in last 5)`,
-          );
-        }
-      }
-    }
-
-    return statusParts.length > 0
-      ? ` (Opponent: ${statusParts.join(", ")})`
-      : "";
-  };
-
   // Calculate recent form impact on confidence
   // Returns a multiplier (0.8 to 1.2) based on recent form
   // Enhanced with sequence-based analysis and recency weighting
