@@ -1,0 +1,14 @@
+import {evaluateDoubleChance12} from "./doubleChance12Service";
+import {buildHistoricalMatchHistory} from "./historicalMatchService";
+const bet={HOME_TEAM:"A",AWAY_TEAM:"B",COUNTRY:"X",LEAGUE:"Y"};
+const row=(d,h="A",a="B",hs=1,as=0)=>({DATE:String(d),HOME_TEAM:h,AWAY_TEAM:a,HOME_SCORE:hs,AWAY_SCORE:as,COUNTRY:"X",LEAGUE:"Y"});
+const run=(rows,b=bet,f={})=>evaluateDoubleChance12(buildHistoricalMatchHistory(rows).matches,b,f,(w,n)=>w/n*0.8);
+const seven=Array.from({length:7},(_,i)=>row(i+1));
+test("unique non-draws and direct Wilson input",()=>{const r=run([...seven,seven[0]]);expect(r.sample.total).toBe(7);expect(r.base).toBe(80);expect(r.eligible).toBe(true);});
+test("zero zero draw counts",()=>expect(run([...seven,row(8,"A","B",0,0)]).sample.draws).toBe(1));
+test("threshold rejects exactly twenty percent",()=>expect(run([...seven,row(8),row(9,"A","B",0,0),row(10,"A","B",1,1)]).eligible).toBe(false));
+test("insufficient data rejected",()=>expect(run(seven.slice(0,6)).eligible).toBe(false));
+test("league fallback uses selected sample",()=>expect(run(seven.map((r,i)=>row(i+1,"C","D"))).source).toBe("selected league fixtures"));
+test("individual rates retained",()=>{const r=run([...seven,row(8,"A","C",0,0)]);expect(r.homeStats.draws).toBe(1);expect(r.awayStats.draws).toBe(0);});
+test("recent draws reduce score",()=>expect(run(seven,bet,{homeSequence:["D","D","D"]}).confidence).toBeLessThan(run(seven).confidence));
+test("odds normalized and missing odds neutral",()=>{expect(run(seven).impliedDraw).toBeNull();expect(run(seven,{...bet,ODDS1:2,ODDSX:4,ODDS2:2}).impliedDraw).toBeCloseTo(0.2);});
