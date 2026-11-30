@@ -1,3 +1,4 @@
+import {isTicketReady} from "../services/finalSelectionService";
 import React from "react";
 import AiSecondOpinion from "./AiSecondOpinion";
 
@@ -21,18 +22,7 @@ const fmtPickLine = (card) => {
   return `${bet}${confLabel}`;
 };
 
-const isCardTicketReady = (card) => {
-  if (!card?.recommendation) return false;
-  const conf = parseFloat(card.recommendation.confidence);
-  if (isNaN(conf)) return false;
-  if (card.recommendation.bet === "AVOID") return false;
-  if (card.oddsPerformance?.type === "warning") return false;
-  if (card.oddsTrapWarning?.isTrap) return false;
-  if (card.type === "Straight Win" && conf >= 85) return true;
-  if (conf < 70) return false;
-  if ((card.riskLevel || "").toLowerCase() === "high") return false;
-  return true;
-};
+const isCardTicketReady = isTicketReady;
 
 const FormLetters = ({ letters }) => {
   const list = Array.isArray(letters) ? letters : [];
@@ -466,7 +456,7 @@ function RecommendationGameCard({
             ).toFixed(1)}
             %
           </div>
-          <div className="text-gray-500 text-xs">Odds {rec.odds}</div>
+          <div className="text-gray-500 text-xs">Odds {rec.odds ?? "Unavailable"}</div>
           {!!sofaEnrich?.impact?.confidenceDelta && (
             <div className="text-[10px] text-teal-300/80 mt-0.5">
               incl. Sofa adj
@@ -492,11 +482,12 @@ function RecommendationGameCard({
               {fmtPickLine(hero)}
             </div>
             <div className="text-gray-500 text-xs mt-1">
-              Risk: {hero.riskLevel || "—"}
+              Risk: {hero.riskLevel || "—"} · Evidence: {hero.evidenceRisk || "—"} · {isTicketReady(hero) ? "Ticket eligible" : "Not ticket eligible"}
             </div>
           </div>
         )}
 
+        {hero?.eligibilityReasons?.length > 0 && <div className="text-xs text-gray-400">{hero.eligibilityReasons.join(" · ")}</div>}
         {sofaEnrich?.matched && <SofaEnrichPanel sofaEnrich={sofaEnrich} />}
 
         {(aiResult || aiError || aiLoading) && (
