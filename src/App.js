@@ -35,16 +35,8 @@ import {
 } from "./utils/oddsTrapUtils";
 import { getLossWarning } from "./services/lossPatternService";
 import { enrichAnalysisWithPreviousSeasonForm } from "./services/previousSeasonFormService";
-import {
-  applyLossPatternScoreAdjustments,
-  applyOddsBandScoreAdjustments,
-  enforceOddsBandStakePick,
-} from "./services/recommendationLossRulesService";
-import {
-  getEarlySeasonInfo,
-  applyEarlySeasonScoreAdjustments,
-  capEarlySeasonConfidence,
-} from "./services/earlySeasonService";
+import { getEarlySeasonInfo } from "./services/earlySeasonService";
+import { assessCandidate, selectBest } from "./services/finalSelectionService";
 import {
   teamsMatch as teamsMatchNames,
   isTeamNameBlacklisted,
@@ -1980,156 +1972,18 @@ function App() {
 
       // Calculate risk-adjusted scores for ranking using data-driven multipliers
       // Use underlying Wilson rate when confidence is capped at 10.0 to preserve actual confidence levels
-      const rankedBets = allBets.map((betOption) => {
-        const teamForBet = getTeamForRecommendation(betOption);
-        const adjustedScore = betOption.recommendation.rankingScore;
-        // Hard rules last so soft nudges cannot resurrect a cut market:
-        // loss patterns, odds band, early season.
-        const teamBlacklisted = teamForBet
-          ? isTeamBlacklisted(teamForBet)
-          : isTeamBlacklisted(homeTeam) || isTeamBlacklisted(awayTeam);
-        const lossAdj = applyLossPatternScoreAdjustments({
-          type: betOption.type,
-          recommendation: betOption.recommendation,
-          adjustedScore,
-          teamForBet,
-          bet,
-          homeTeam,
-          awayTeam,
-          country,
-          league,
-          isBlacklistedTeam: teamBlacklisted,
-        });
-        const oddsBandAdj = applyOddsBandScoreAdjustments({
-          type: betOption.type,
-          recommendation: betOption.recommendation,
-          adjustedScore: lossAdj.adjustedScore,
-          teamForBet,
-          bet,
-          homeTeam,
-          awayTeam,
-          // Early season: do not treat prev-season form as "overwhelming"
-          recentFormData: earlySeasonInfo.isEarlySeason
-            ? { ...recentFormData, homeWins: 0, awayWins: 0 }
-            : recentFormData,
-        });
-        const earlyAdj = applyEarlySeasonScoreAdjustments({
-          type: betOption.type,
-          recommendation: betOption.recommendation,
-          adjustedScore: oddsBandAdj.adjustedScore,
-          earlySeasonInfo,
-        });
-        const scoreAfterRules = betOption.recommendation.eligible ? earlyAdj.adjustedScore : 0;
-        const displayNotes = [...lossAdj.notes,...oddsBandAdj.notes,...earlyAdj.notes];
-        return {
-          ...betOption,
-          adjustedScore: scoreAfterRules,
-          teamForBet: teamForBet, // Store for later use in Best Bet / stake pick
-          lossRuleNotes: displayNotes,
-          calibrationNote: null,
-          calibrationMultiplier: 1,
-          learningAction: null,
-          marketPerformance: marketPerformance(deduplicatedBets,country,league,betOption.type),
-          teamPerformance: teamForBet ? marketPerformance(deduplicatedBets,country,league,betOption.type,teamForBet) : null,
-        };
+      const goalOptions = (overUnderRecommendation.alternatives || []).map(r=>({type:"Over/Under",recommendation:{...r,totalGames:overUnderRecommendation.totalGames,reasoning:r.reason}}));
+      const options = [...allBets.filter(o=>o.type!=="Over/Under"||!goalOptions.length),...goalOptions];
+      const assessed = options.map(option=>{
+        const teamForBet=getTeamForRecommendation(option);
+        const blacklisted=teamForBet?isTeamBlacklisted(teamForBet):isTeamBlacklisted(homeTeam)||isTeamBlacklisted(awayTeam);
+        return {...assessCandidate({...option,teamForBet},bet,recentFormData,blacklisted),
+          marketPerformance:marketPerformance(deduplicatedBets,country,league,option.type),
+          teamPerformance:teamForBet?marketPerformance(deduplicatedBets,country,league,option.type,teamForBet):null};
       });
-
-      // Sort by adjusted score (highest first)
-      rankedBets.sort((a, b) => b.adjustedScore - a.adjustedScore);
-
-      // Assign rankings
-      const primary = rankedBets[0];
-      const secondary = rankedBets[1];
-      const tertiary = rankedBets[2];
-
-      // Add odds performance notifications and odds trap detection to each recommendation
-      const addOddsTrapToCard = (card, applyConfidencePenalty = true) => {
-        const trap = getOddsTrapResult(bet, card, homeTeam, awayTeam);
-        if (trap) {
-          card.oddsTrapWarning = trap;
-          if (applyConfidencePenalty) {
-            const baseConf = card.recommendation?.confidence ?? 0;
-            card.recommendation = {
-              ...card.recommendation,
-              confidence: Math.max(10, baseConf - ODDS_TRAP_CONFIDENCE_PENALTY),
-            };
-          }
-        }
-      };
-
-      primary.oddsPerformance = getOddsPerformanceNotification(
-        primary.recommendation,
-        primary.type,
-        bet,
-        teamOddsAnalytics,
-      );
-      addOddsTrapToCard(primary);
-
-      secondary.oddsPerformance = getOddsPerformanceNotification(
-        secondary.recommendation,
-        secondary.type,
-        bet,
-        teamOddsAnalytics,
-      );
-      addOddsTrapToCard(secondary);
-
-      tertiary.oddsPerformance = getOddsPerformanceNotification(
-        tertiary.recommendation,
-        tertiary.type,
-        bet,
-        teamOddsAnalytics,
-      );
-      addOddsTrapToCard(tertiary);
-
-      // Stake-pick score: adjustedScore + light value check on backed-team odds.
-      // Opponent strength stays in market confidence only (no second pass here).
-      const bestBetScores = rankedBets.map((betOption) => {
-        const teamForBet = betOption.teamForBet; // Already calculated during ranking
-        const bestBetScore = betOption.adjustedScore; // Start with adjusted score (already includes team-specific performance)
-
-        return {
-          ...betOption,
-          bestBetScore: bestBetScore,
-          teamForBet: teamForBet,
-        };
-      });
-
-      // Sort by stake-pick score (tie-break: safer markets slightly preferred)
-      const typeOrder = {
-        "Double Chance": 0,
-        "Straight Win": 1,
-        "Double Chance 12": 2,
-        "Over/Under": 3,
-      };
-      bestBetScores.sort((a, b) => {
-        const scoreDiff = b.bestBetScore - a.bestBetScore;
-        if (Math.abs(scoreDiff) > 0.0001) return scoreDiff;
-        return (typeOrder[a.type] ?? 99) - (typeOrder[b.type] ?? 99);
-      });
-      const bandPick = enforceOddsBandStakePick({
-        stakePick: bestBetScores[0],
-        rankedOptions: bestBetScores,
-        bet,
-        homeTeam,
-        awayTeam,
-        recentFormData,
-      });
-      let bestBet = bandPick.stakePick;
-      if (bandPick.notes.length > 0) {
-        bestBet.lossRuleNotes = [
-          ...new Set([...(bestBet.lossRuleNotes || []), ...bandPick.notes]),
-        ];
-      }
-
-      // Add odds performance notification and odds trap display to best bet (confidence already reduced if bestBet shares ref with primary)
-      addOddsTrapToCard(bestBet, false);
-      bestBet.oddsPerformance = getOddsPerformanceNotification(
-        bestBet.recommendation,
-        bestBet.type,
-        bet,
-        teamOddsAnalytics,
-      );
-
+      const {ranked:rankedBets,best:bestBet}=selectBest(assessed);
+      const [primary,secondary,tertiary]=rankedBets;
+      // Historical odds notifications are intentionally inactive: market-specific prices unavailable.
       const proposedBetVerdict = getProposedBetVerdict(
         bet,
         bestBet,
@@ -2171,35 +2025,10 @@ function App() {
       }
 
       // Odds based on recommended team: ODDS1 = home, ODDS2 = away, fallback for Over/Under/AVOID
-      const displayOdds = (() => {
-        const teamForBet = bestBet?.teamForBet;
-        const h = (homeTeam || "").toLowerCase();
-        const a = (awayTeam || "").toLowerCase();
-        const t = (teamForBet || "").toLowerCase();
-        if (teamForBet && (h.includes(t) || t.includes(h))) {
-          return parseFloat(bet.ODDS1) || 2.0;
-        }
-        if (teamForBet && (a.includes(t) || t.includes(a))) {
-          return parseFloat(bet.ODDS2) || 2.0;
-        }
-        return odds; // Fallback for Over/Under, AVOID, etc: use ODDS1
-      })();
+      const displayOdds = bestBet.actualMarketOdds ?? null;
 
       // Loss pattern warning: check if past bets on this team/league match poor performance
-      let lossWarning = null;
-      if (
-        bestBet &&
-        bestBet.bet !== "AVOID" &&
-        bestBet.bet !== "No clear winner" &&
-        bestBet.teamForBet
-      ) {
-        lossWarning = getLossWarning(deduplicatedBets, {
-          team: bestBet.teamForBet,
-          country,
-          league,
-          betType: bestBet.type,
-        });
-      }
+      const lossWarning = null;
 
       // Blacklist notice only — still show the game and stake pick
       const blacklistedSides = [];
@@ -2215,29 +2044,8 @@ function App() {
 
       // Stake pick = bestBet (single decision). Primary/Secondary/Tertiary are alternatives.
       // Learn from prediction accuracy: blend confidence toward empirical hit rates.
-      let calibratedBest = bestBet;
-      const calibratedPrimary = primary, calibratedSecondary = secondary, calibratedTertiary = tertiary;
-      const stakeConfidence = capEarlySeasonConfidence(
-        calibratedBest?.recommendation?.confidence ?? confidence,
-        earlySeasonInfo,
-      );
-      if (
-        earlySeasonInfo.isEarlySeason &&
-        calibratedBest?.recommendation &&
-        typeof calibratedBest.recommendation.confidence === "number"
-      ) {
-        calibratedBest = {
-          ...calibratedBest,
-          recommendation: {
-            ...calibratedBest.recommendation,
-            confidence: capEarlySeasonConfidence(
-              calibratedBest.recommendation.confidence,
-              earlySeasonInfo,
-            ),
-          },
-        };
-      }
-
+      const calibratedBest=bestBet, calibratedPrimary=primary, calibratedSecondary=secondary, calibratedTertiary=tertiary;
+      const stakeConfidence=bestBet.recommendation.confidence;
       const lossRuleNotesCalibrated = [
         ...new Set(
           [
@@ -2260,6 +2068,7 @@ function App() {
         league: bet.LEAGUE,
         country: bet.COUNTRY,
         bestBet: calibratedBest,
+        candidates: rankedBets,
         primary: calibratedPrimary,
         secondary: calibratedSecondary,
         tertiary: calibratedTertiary,
