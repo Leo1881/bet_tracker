@@ -1,3 +1,4 @@
+import { isTicketReady } from "../services/finalSelectionService";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { getTeamBetWinStats, TEAM_RECORD_COLUMNS } from "../services/teamBetWinStatsService";
 import { getAiSecondOpinion, saveAiOpinionToDb } from "../services/aiService";
@@ -146,22 +147,7 @@ function dedupeCalibrationTierEvents(rows) {
 }
 
 // Helper: is a single card (bestBet, primary, secondary, tertiary) ticket-ready?
-const isCardTicketReady = (card) => {
-  if (!card?.recommendation) return false;
-  const conf = parseFloat(card.recommendation.confidence);
-  if (isNaN(conf)) return false;
-  if (card.recommendation.bet === "AVOID") return false;
-  if (card.oddsPerformance?.type === "warning") return false;
-  if (card.oddsTrapWarning?.isTrap) return false;
-
-  // Exception: Straight Win with very high confidence (≥85%) and no red odds counts as ticket-ready even if risk is High
-  if (card.type === "Straight Win" && conf >= 85) return true;
-
-  // Standard rules: confidence ≥70%, risk ≠ High
-  if (conf < 70) return false;
-  if ((card.riskLevel || "").toLowerCase() === "high") return false;
-  return true;
-};
+const isCardTicketReady = isTicketReady;
 
 // Helper: does this rec have at least one ticket-ready card?
 const hasAnyTicketReady = (rec) =>
@@ -1122,7 +1108,7 @@ const RecommendationsTab = ({
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-4">
             <p className="text-gray-400 text-sm">
-              All games sorted by <strong className="text-white">stake-pick confidence</strong>. Top 22 are <span className="bg-green-500/20 text-green-300 px-1 rounded">highlighted</span>.
+              Analytical ranking only; ticket eligibility is separate. All games sorted by <strong className="text-white">stake-pick confidence</strong>. Top 22 are <span className="bg-green-500/20 text-green-300 px-1 rounded">highlighted</span>.
             </p>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
