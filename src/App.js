@@ -21,6 +21,7 @@ import {
 } from "./services/oddsAnalyticsService";
 import { debugLog, debugVerdictLog } from "./utils/debug";
 import { buildHistoricalMatchHistory } from "./services/historicalMatchService";
+import { getStraightWinHistory } from "./services/straightWinHistoryService";
 import {
   getOddsTrapResult,
   ODDS_TRAP_CONFIDENCE_PENALTY,
@@ -2074,6 +2075,7 @@ function App() {
         league,
         bet,
         recentFormData,
+        historicalMatchHistory.matches,
       );
 
       // Analyze double chance recommendation
@@ -2084,6 +2086,7 @@ function App() {
         league,
         bet,
         recentFormData,
+        historicalMatchHistory.matches,
       );
 
       // Analyze over/under recommendation
@@ -2913,6 +2916,7 @@ function App() {
     league,
     betData,
     recentFormData,
+    historicalMatches = buildHistoricalMatchHistory(bets).matches,
   ) => {
     // Check if this is an "Avoid" bet
     if (betData.recommendation && betData.recommendation.includes("Avoid")) {
@@ -2927,94 +2931,13 @@ function App() {
       };
     }
 
-    // Get historical data - prioritize home/away context
-    // For home team: get bets where they played at home
-    const homeTeamHomeBets = (bets || []).filter(
-      (b) =>
-        b.HOME_TEAM === homeTeam &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-        b.RESULT &&
-        b.RESULT.trim() !== "",
+    const { wins: homeWins, total: homeTotal } = getStraightWinHistory(
+      historicalMatches, homeTeam, country, league, "home",
     );
-
-    // For away team: get bets where they played away
-    const awayTeamAwayBets = (bets || []).filter(
-      (b) =>
-        b.AWAY_TEAM === awayTeam &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-        b.RESULT &&
-        b.RESULT.trim() !== "",
+    const { wins: awayWins, total: awayTotal } = getStraightWinHistory(
+      historicalMatches, awayTeam, country, league, "away",
     );
-
-    // Fallback: if no home/away specific data, use general team data
-    const homeTeamBetsRaw =
-      homeTeamHomeBets.length > 0
-        ? homeTeamHomeBets
-        : (bets || []).filter(
-            (b) =>
-              b.TEAM_INCLUDED === homeTeam &&
-              b.COUNTRY === country &&
-              b.LEAGUE === league &&
-              (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-              b.RESULT &&
-              b.RESULT.trim() !== "",
-          );
-
-    const awayTeamBetsRaw =
-      awayTeamAwayBets.length > 0
-        ? awayTeamAwayBets
-        : (bets || []).filter(
-            (b) =>
-              b.TEAM_INCLUDED === awayTeam &&
-              b.COUNTRY === country &&
-              b.LEAGUE === league &&
-              (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-              b.RESULT &&
-              b.RESULT.trim() !== "",
-          );
-
-    // Deduplicate by game (one row per DATE + HOME_TEAM + AWAY_TEAM) to avoid inflated counts
-    const deduplicateByGame = (betsList) => {
-      const byGame = new Map();
-      betsList.forEach((b) => {
-        const key = `${b.DATE || ""}_${b.HOME_TEAM || ""}_${b.AWAY_TEAM || ""}_${b.COUNTRY || ""}_${b.LEAGUE || ""}`;
-        if (!byGame.has(key)) byGame.set(key, b);
-      });
-      return Array.from(byGame.values());
-    };
-
-    const homeTeamBets = deduplicateByGame(homeTeamBetsRaw);
-    const awayTeamBets = deduplicateByGame(awayTeamBetsRaw);
-
-    // Infer actual match result from TEAM_INCLUDED + RESULT (not user's win rate)
-    const inferHomeTeamWon = (b) => {
-      const userWon = b.RESULT?.toLowerCase().includes("win");
-      const homeName = (b.HOME_TEAM || "").toLowerCase().trim();
-      const awayName = (b.AWAY_TEAM || "").toLowerCase().trim();
-      const teamBet = (b.TEAM_INCLUDED || "").toLowerCase().trim();
-      const userBetOnHome =
-        teamBet === homeName ||
-        homeName.includes(teamBet) ||
-        teamBet.includes(homeName);
-      const userBetOnAway =
-        teamBet === awayName ||
-        awayName.includes(teamBet) ||
-        teamBet.includes(awayName);
-      if (userBetOnHome && !userBetOnAway) return userWon;
-      if (userBetOnAway && !userBetOnHome) return !userWon;
-      return false;
-    };
-
-    const homeWins = homeTeamBets.filter((b) => inferHomeTeamWon(b)).length;
-    const homeTotal = homeTeamBets.length;
     const homeWinRate = homeTotal > 0 ? (homeWins / homeTotal) * 100 : 0;
-
-    const awayWins = awayTeamBets.filter((b) => !inferHomeTeamWon(b)).length;
-    const awayTotal = awayTeamBets.length;
     const awayWinRate = awayTotal > 0 ? (awayWins / awayTotal) * 100 : 0;
 
     // Calculate Wilson Scores for statistical confidence
@@ -3307,6 +3230,7 @@ function App() {
     league,
     betData,
     recentFormData,
+    historicalMatches = buildHistoricalMatchHistory(bets).matches,
   ) => {
     // Check if this is an "Avoid" bet
     if (betData.recommendation && betData.recommendation.includes("Avoid")) {
@@ -3329,6 +3253,7 @@ function App() {
       league,
       betData,
       recentFormData,
+      historicalMatches,
     );
 
     // Get all games involving these teams (not just head-to-head)
