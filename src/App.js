@@ -2979,18 +2979,7 @@ function App() {
     }
   };
 
-  // Helper function to identify draws from scores
-  const isDraw = (bet) => {
-    const homeScore = parseInt(bet.HOME_SCORE);
-    const awayScore = parseInt(bet.AWAY_SCORE);
-    return (
-      homeScore !== null &&
-      awayScore !== null &&
-      !isNaN(homeScore) &&
-      !isNaN(awayScore) &&
-      homeScore === awayScore
-    );
-  };
+
 
   const analyzeDoubleChance = (
     homeTeam,
