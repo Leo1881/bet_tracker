@@ -24,6 +24,7 @@ import { buildHistoricalMatchHistory } from "./services/historicalMatchService";
 import { getStraightWinHistory } from "./services/straightWinHistoryService";
 import { assessStandings } from "./services/standingsService";
 import { analyzeRecentForm } from "./services/recentFormService";
+import { assessOpponentStrength } from "./services/opponentStrengthService";
 import {
   getOddsTrapResult,
   ODDS_TRAP_CONFIDENCE_PENALTY,
@@ -2869,25 +2870,17 @@ function App() {
     const minDifferenceWhenWeaker = 15; // Require 15% Wilson gap when recommending the weaker team by table
     const minGamesToOverrideTable = 8; // Need 8+ historical wins to override strong league position signal
 
-    // Get opponent data for strength analysis
-    const homeOpponentPosition =
-      betData.AWAY_TEAM_POSITION_NUMBER || betData.AWAY_TEAM_POSITION;
-    const awayOpponentPosition =
-      betData.HOME_TEAM_POSITION_NUMBER || betData.HOME_TEAM_POSITION;
-    const homeOpponentForm = recentFormData
-      ? {
-          wins: recentFormData.awayWins || 0,
-          draws: recentFormData.awayDraws || 0,
-          losses: recentFormData.awayLosses || 0,
-        }
-      : null;
-    const awayOpponentForm = recentFormData
-      ? {
-          wins: recentFormData.homeWins || 0,
-          draws: recentFormData.homeDraws || 0,
-          losses: recentFormData.homeLosses || 0,
-        }
-      : null;
+    const opponentFor = side => {
+      const prefix = side === "home" ? "home" : "away";
+      return assessOpponentStrength(betData, side, {
+        wins: recentFormData?.[prefix + "Wins"] || 0,
+        draws: recentFormData?.[prefix + "Draws"] || 0,
+        losses: recentFormData?.[prefix + "Losses"] || 0,
+        sequence: recentFormData?.[prefix + "FormSlots"] || recentFormData?.[prefix + "Sequence"] || [],
+      });
+    };
+    const homeOpponent = opponentFor("away");
+    const awayOpponent = opponentFor("home");
 
     // Determine recommendation based on Wilson Score
     // League position override: don't recommend bottom team over top team unless we have strong evidence
@@ -2912,20 +2905,14 @@ function App() {
       confidence = Math.min(confidence * homeFormImpact, 100);
 
       // Apply opponent strength impact (away team is opponent)
-      const opponentStrengthImpact = calculateOpponentStrengthImpact(
-        homeOpponentPosition,
-        homeOpponentForm,
-      );
+      const opponentStrengthImpact = homeOpponent.multiplier;
       confidence = Math.min(confidence * opponentStrengthImpact, 100);
 
       const formNote =
         homeFormImpact !== 1.0
           ? ` (Recent form: ${homeFormImpact > 1.0 ? "+" : ""}${((homeFormImpact - 1) * 100).toFixed(0)}%)`
           : "";
-      const opponentNote = getOpponentStatusDescription(
-        homeOpponentPosition,
-        homeOpponentForm,
-      );
+      const opponentNote = homeOpponent.description;
 
       return {
         bet: homeTeam,
@@ -2969,20 +2956,14 @@ function App() {
       confidence = Math.min(confidence * awayFormImpact, 100);
 
       // Apply opponent strength impact (home team is opponent)
-      const opponentStrengthImpact = calculateOpponentStrengthImpact(
-        awayOpponentPosition,
-        awayOpponentForm,
-      );
+      const opponentStrengthImpact = awayOpponent.multiplier;
       confidence = Math.min(confidence * opponentStrengthImpact, 100);
 
       const formNote =
         awayFormImpact !== 1.0
           ? ` (Recent form: ${awayFormImpact > 1.0 ? "+" : ""}${((awayFormImpact - 1) * 100).toFixed(0)}%)`
           : "";
-      const opponentNote = getOpponentStatusDescription(
-        awayOpponentPosition,
-        awayOpponentForm,
-      );
+      const opponentNote = awayOpponent.description;
 
       return {
         bet: awayTeam,
@@ -3018,14 +2999,8 @@ function App() {
       }
 
       // Consider opponent strength - if one team has a significantly weaker opponent, boost confidence slightly
-      const homeOpponentStrength = calculateOpponentStrengthImpact(
-        homeOpponentPosition,
-        homeOpponentForm,
-      );
-      const awayOpponentStrength = calculateOpponentStrengthImpact(
-        awayOpponentPosition,
-        awayOpponentForm,
-      );
+      const homeOpponentStrength = homeOpponent.multiplier;
+      const awayOpponentStrength = awayOpponent.multiplier;
 
       // If there's a clear opponent strength difference, adjust confidence
       if (Math.abs(homeOpponentStrength - awayOpponentStrength) > 0.05) {
@@ -3038,7 +3013,7 @@ function App() {
         }
       }
 
-      const opponentNote = ` Opponent analysis: ${homeTeam} faces ${getOpponentStatusDescription(homeOpponentPosition, homeOpponentForm).replace(" (Opponent: ", "").replace(")", "") || "moderate opposition"}; ${awayTeam} faces ${getOpponentStatusDescription(awayOpponentPosition, awayOpponentForm).replace(" (Opponent: ", "").replace(")", "") || "moderate opposition"}.`;
+      const opponentNote = ` Opponent analysis: ${homeTeam} faces ${homeOpponent.description.replace(" (Opponent: ", "").replace(")", "") || "moderate opposition"}; ${awayTeam} faces ${awayOpponent.description.replace(" (Opponent: ", "").replace(")", "") || "moderate opposition"}.`;
 
       return {
         bet: "No clear winner",
