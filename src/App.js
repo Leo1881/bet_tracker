@@ -26,6 +26,7 @@ import { assessStandings } from "./services/standingsService";
 import { analyzeRecentForm } from "./services/recentFormService";
 import { assessOpponentStrength } from "./services/opponentStrengthService";
 import { evaluateDoubleChance } from "./services/doubleChanceService";
+import { evaluateDoubleChance12 } from "./services/doubleChance12Service";
 import {
   getOddsTrapResult,
   ODDS_TRAP_CONFIDENCE_PENALTY,
@@ -2113,6 +2114,8 @@ function App() {
         country,
         league,
         bet,
+        recentFormData,
+        historicalMatchHistory.matches,
       );
 
       // Create array of all bet recommendations with their types
@@ -3046,6 +3049,8 @@ function App() {
     country,
     league,
     betData,
+    recentFormData,
+    historicalMatches = buildHistoricalMatchHistory(bets).matches,
   ) => {
     if (betData.recommendation && betData.recommendation.includes("Avoid")) {
       return {
@@ -3059,110 +3064,22 @@ function App() {
       };
     }
 
-    // Get all games involving these teams (same logic as analyzeDoubleChance)
-    const homeTeamGames = (bets || []).filter(
-      (b) =>
-        (b.HOME_TEAM === homeTeam || b.AWAY_TEAM === homeTeam) &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        !isNaN(parseInt(b.HOME_SCORE)) &&
-        !isNaN(parseInt(b.AWAY_SCORE)),
-    );
-    const awayTeamGames = (bets || []).filter(
-      (b) =>
-        (b.HOME_TEAM === awayTeam || b.AWAY_TEAM === awayTeam) &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        !isNaN(parseInt(b.HOME_SCORE)) &&
-        !isNaN(parseInt(b.AWAY_SCORE)),
-    );
-
-    const allGamesMap = new Map();
-    [...homeTeamGames, ...awayTeamGames].forEach((game) => {
-      const key = `${game.DATE}_${game.HOME_TEAM}_${game.AWAY_TEAM}`;
-      if (!allGamesMap.has(key)) allGamesMap.set(key, game);
-    });
-    const allGames = Array.from(allGamesMap.values());
-
-    const draws = allGames.filter((b) => isDraw(b)).length;
-    const totalGames = allGames.length;
-    const drawRate = totalGames > 0 ? (draws / totalGames) * 100 : 0;
-
-    // League-wide fallback
-    const leagueGames = (bets || []).filter(
-      (b) =>
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        !isNaN(parseInt(b.HOME_SCORE)) &&
-        !isNaN(parseInt(b.AWAY_SCORE)),
-    );
-    const leagueGamesMap = new Map();
-    leagueGames.forEach((game) => {
-      const key = `${game.DATE}_${game.HOME_TEAM}_${game.AWAY_TEAM}`;
-      if (!leagueGamesMap.has(key)) leagueGamesMap.set(key, game);
-    });
-    const uniqueLeagueGames = Array.from(leagueGamesMap.values());
-    const leagueDraws = uniqueLeagueGames.filter((b) => isDraw(b)).length;
-    const leagueDrawRate =
-      uniqueLeagueGames.length > 0
-        ? (leagueDraws / uniqueLeagueGames.length) * 100
-        : 0;
-
-    const minSampleSize = 7;
-    const effectiveDrawRate =
-      totalGames >= minSampleSize ? drawRate : leagueDrawRate;
-
-    // Need sufficient data (scores) to estimate draw rate
-    if (totalGames < minSampleSize && uniqueLeagueGames.length < minSampleSize) {
-      return {
-        bet: "AVOID",
-        confidence: 30,
-        successRate: 0,
-        totalBets: 0,
-        reasoning: "Insufficient score data to estimate draw rate for Double Chance 12.",
-      };
-    }
-
-    // DC 12 wins when either team wins; loses on draw. Recommend when draw rate is low.
-    const DRAW_RATE_THRESHOLD = 20; // Recommend 12 when draw rate < 20%
-    const winWinProbability = 100 - effectiveDrawRate;
-
-    if (effectiveDrawRate >= DRAW_RATE_THRESHOLD) {
-      return {
-        bet: "AVOID",
-        confidence: 30,
-        successRate: 0,
-        totalBets: totalGames || uniqueLeagueGames.length,
-        reasoning: `Draw rate ${effectiveDrawRate.toFixed(1)}% is too high for Double Chance 12 (Home/Away). 12 loses on draws.`,
-        wilsonWinRate: winWinProbability,
-      };
-    }
-
-    const drawRateSource =
-      totalGames >= minSampleSize
-        ? `team-specific (${drawRate.toFixed(1)}% from ${totalGames} games)`
-        : `league-wide (${leagueDrawRate.toFixed(1)}% from ${uniqueLeagueGames.length} league games)`;
-
-    const confidence = Math.min(
-      Math.max(winWinProbability * 0.9, 50),
-      95,
-    );
-
+    const a = evaluateDoubleChance12(historicalMatches, {
+      ...betData, HOME_TEAM: homeTeam, AWAY_TEAM: awayTeam, COUNTRY: country, LEAGUE: league,
+    }, recentFormData, calculateWilsonScore);
+    const pct = v => v === null ? "unavailable" : (100*v).toFixed(1)+"%";
     return {
-      bet: "Home or Away",
-      confidence,
-      successRate: confidence,
-      totalBets: totalGames || uniqueLeagueGames.length,
-      reasoning: `Low draw rate (${effectiveDrawRate.toFixed(1)}% ${drawRateSource}). Double Chance 12 (Home/Away) wins when either team wins – ${winWinProbability.toFixed(1)}% of games.`,
-      wilsonWinRate: winWinProbability,
+      bet: a.eligible ? "Home or Away" : "AVOID",
+      confidence: a.confidence,
+      successRate: a.sample.rate === null ? 0 : 100*(1-a.sample.rate),
+      wilsonWinRate: a.base,
+      totalBets: a.sample.total,
+      dc12Evidence: a,
+      reasoning: `${a.reason}. Draw rate ${pct(a.sample.rate)} from ${a.sample.total} ${a.source}; home ${pct(a.homeStats.rate)}, away ${pct(a.awayStats.rate)}, venue ${pct(a.venueStats.rate)}, recent ${pct(a.recentRate)}, odds-implied ${pct(a.impliedDraw)}. Standings (context only): ${a.standings}.`,
     };
   };
+
+
 
   const analyzeOverUnder = (
     homeTeam,
