@@ -22,6 +22,7 @@ import {
 import { debugLog, debugVerdictLog } from "./utils/debug";
 import { buildHistoricalMatchHistory } from "./services/historicalMatchService";
 import { getStraightWinHistory } from "./services/straightWinHistoryService";
+import { assessStandings } from "./services/standingsService";
 import {
   getOddsTrapResult,
   ODDS_TRAP_CONFIDENCE_PENALTY,
@@ -2956,22 +2957,17 @@ function App() {
     const hasHomeData = homeTotal >= minSampleSize;
     const hasAwayData = awayTotal >= minSampleSize;
 
-    // If insufficient data for both teams, use league position as fallback when table strongly favors one team
+    const standings = assessStandings(betData);
     if (!hasHomeData && !hasAwayData) {
-      const homePosFallback = parseInt(betData.HOME_TEAM_POSITION_NUMBER || betData.HOME_TEAM_POSITION) || 99;
-      const awayPosFallback = parseInt(betData.AWAY_TEAM_POSITION_NUMBER || betData.AWAY_TEAM_POSITION) || 99;
-      const posDiff = Math.abs(homePosFallback - awayPosFallback);
-      if (posDiff >= 5 && homePosFallback < 99 && awayPosFallback < 99) {
-        const favoredTeam = homePosFallback < awayPosFallback ? homeTeam : awayTeam;
-        const favoredPos = Math.min(homePosFallback, awayPosFallback);
-        const underdogPos = Math.max(homePosFallback, awayPosFallback);
+      if (standings.strong) {
+        const favoredTeam = standings.favored === "home" ? homeTeam : awayTeam;
         return {
           bet: favoredTeam,
-          confidence: 45, // Low confidence - based on table only
+          confidence: 45,
           winRate: 0,
-          wilsonWinRate: 45,
+          wilsonWinRate: 0,
           totalBets: homeTotal + awayTotal,
-          reasoning: `No historical data. League table favors ${favoredTeam} (pos ${favoredPos}) over opponent (pos ${underdogPos}).`,
+          reasoning: `Limited historical data. League table favors ${favoredTeam}. ${standings.reason}`,
         };
       }
       return {
@@ -2988,12 +2984,8 @@ function App() {
     const wilsonDifference = Math.abs(homeWilsonRate - awayWilsonRate);
     const minDifference = 5; // Minimum 5% difference in Wilson Score
 
-    // League position sanity check: when recommending weaker team, require stronger historical evidence
-    // Lower position number = better (1st is best). homePos - awayPos >= 5 means home is 5+ spots worse
-    const homePos = parseInt(betData.HOME_TEAM_POSITION_NUMBER || betData.HOME_TEAM_POSITION) || 99;
-    const awayPos = parseInt(betData.AWAY_TEAM_POSITION_NUMBER || betData.AWAY_TEAM_POSITION) || 99;
-    const homeMuchWorse = homePos - awayPos >= 5; // Home 5+ positions worse than away
-    const awayMuchWorse = awayPos - homePos >= 5; // Away 5+ positions worse than home
+    const homeMuchWorse = standings.favored === "away";
+    const awayMuchWorse = standings.favored === "home";
     const minDifferenceWhenWeaker = 15; // Require 15% Wilson gap when recommending the weaker team by table
     const minGamesToOverrideTable = 8; // Need 8+ historical wins to override strong league position signal
 
@@ -3074,45 +3066,14 @@ function App() {
       awayTotal < minGamesToOverrideTable &&
       (hasHomeData ? awayWilsonRate <= homeWilsonRate + minDifferenceWhenWeaker : true);
 
-    if (homeBlockedByPosition && hasAwayData) {
-      // League table strongly favors away; recommend away despite possibly lower historical Wilson
-      let confidence = Math.min(awayWilsonRate, 100);
-      const awayFormImpact = calculateRecentFormImpact(
-        recentFormData,
-        false,
-        true,
-      );
-      confidence = Math.min(confidence * awayFormImpact, 100);
-      const opponentStrengthImpact = calculateOpponentStrengthImpact(
-        awayOpponentPosition,
-        awayOpponentForm,
-      );
-      confidence = Math.min(confidence * opponentStrengthImpact, 100);
-      const formNote =
-        awayFormImpact !== 1.0
-          ? ` (Recent form: ${awayFormImpact > 1.0 ? "+" : ""}${((awayFormImpact - 1) * 100).toFixed(0)}%)`
-          : "";
-      const opponentNote = getOpponentStatusDescription(
-        awayOpponentPosition,
-        awayOpponentForm,
-      );
-      return {
-        bet: awayTeam,
-        confidence: Math.max(confidence, 45), // At least 45% when table strongly favors
-        winRate: awayWinRate,
-        wilsonWinRate: awayWilsonRate,
-        totalBets: awayTotal,
-        reasoning: `${awayTeam} favored by league table (${awayPos} vs ${homePos}) despite limited historical data. ${awayTeam} ${awayWinRate.toFixed(1)}% (${awayTotal} games) vs ${homeTeam} ${homeWinRate.toFixed(1)}% (${homeTotal} games).${formNote}${opponentNote}`,
-      };
-    }
-    if (homeBlockedByPosition && !hasAwayData) {
+    if (homeBlockedByPosition || awayBlockedByPosition) {
       return {
         bet: "No clear winner",
         confidence: 35,
         winRate: Math.max(homeWinRate, awayWinRate),
         wilsonWinRate: (homeWilsonRate + awayWilsonRate) / 2,
         totalBets: homeTotal + awayTotal,
-        reasoning: `Insufficient data to override league table: ${awayTeam} (pos ${awayPos}) favored over ${homeTeam} (pos ${homePos}) but no historical data for ${awayTeam}.`,
+        reasoning: `Historical evidence is insufficient to override the league table. ${standings.reason}`,
       };
     }
 
