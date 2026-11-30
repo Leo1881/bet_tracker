@@ -39,7 +39,6 @@ import {
   applyLossPatternScoreAdjustments,
   applyOddsBandScoreAdjustments,
   enforceOddsBandStakePick,
-  getBackedTeamOdds,
 } from "./services/recommendationLossRulesService";
 import {
   getEarlySeasonInfo,
