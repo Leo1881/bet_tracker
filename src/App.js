@@ -20,6 +20,7 @@ import {
   getTeamOddsAnalytics as getTeamOddsAnalyticsService,
 } from "./services/oddsAnalyticsService";
 import { debugLog, debugVerdictLog } from "./utils/debug";
+import { buildHistoricalMatchHistory } from "./services/historicalMatchService";
 import {
   getOddsTrapResult,
   ODDS_TRAP_CONFIDENCE_PENALTY,
@@ -1877,6 +1878,17 @@ function App() {
     if (!analysisResults || analysisResults.length === 0) return [];
 
     const calibrationData = calibration ?? predictionCalibration;
+
+    // Phase 1: validate match evidence separately from individual betting records.
+    // Market calculations migrate to this dataset in their respective phases.
+    const historicalMatchHistory = buildHistoricalMatchHistory(bets);
+    debugLog("Historical match integrity", {
+      completedFixtures: historicalMatchHistory.matches.length,
+      conflictingFixtures: historicalMatchHistory.diagnostics.conflicts.length,
+      incompleteFixtures: historicalMatchHistory.diagnostics.incompleteFixtures.length,
+      invalidScoreRecords: historicalMatchHistory.diagnostics.invalidScores.length,
+      missingIdentityRecords: historicalMatchHistory.diagnostics.missingIdentity.length,
+    });
 
     // Calculate team odds analytics once for all recommendations
     // Use deduplicated bets to avoid counting duplicate bets multiple times
