@@ -1,0 +1,14 @@
+import {assessCandidate,selectBest,isTicketReady,combinedTicketProbability} from "./finalSelectionService";
+import {buildBestTicket} from "./bestTicketService";
+import {replayRecommendations} from "./recommendationBacktestService";
+const bet={HOME_TEAM:"A",AWAY_TEAM:"B",ODDS1:1.2,HOME_TEAM_GAMES_PLAYED:12,AWAY_TEAM_GAMES_PLAYED:12};
+const option={type:"Straight Win",teamForBet:"A",recommendation:{bet:"A",confidence:90,totalBets:30}};
+test("eligible candidate",()=>expect(isTicketReady(assessCandidate(option,bet))).toBe(true));
+test("long odds blocked",()=>expect(assessCandidate(option,{...bet,ODDS1:1.8}).stakeEligible).toBe(false));
+test("mandatory rejection cannot win",()=>expect(selectBest([assessCandidate({...option,recommendation:{...option.recommendation,mandatoryRejected:true}},bet)]).best.recommendation.bet).toBe("AVOID"));
+test("blacklist warning only",()=>expect(assessCandidate(option,bet,{},true).stakeEligible).toBe(true));
+test("missing season data is evidence risk",()=>expect(assessCandidate(option,{...bet,HOME_TEAM_GAMES_PLAYED:null}).evidenceRisk).toBe("High"));
+test("no high risk ticket exception",()=>expect(isTicketReady({...assessCandidate(option,bet),riskLevel:"High"})).toBe(false));
+test("ticket never fills with rejected candidates",()=>expect(buildBestTicket([{bestBet:{stakeEligible:false}}])).toEqual([]));
+test("unvalidated probability unavailable",()=>expect(combinedTicketProbability([assessCandidate(option,bet)])).toBeNull());
+test("replay excludes same day and future outcomes",()=>{const rows=[1,2,3].map(i=>({DATE:"2026-01-0"+i,COUNTRY:"X",LEAGUE:"Y",HOME_TEAM:"A",AWAY_TEAM:"B",HOME_SCORE:1,AWAY_SCORE:0}));const r=replayRecommendations(rows,(prior,f)=>{expect(f.HOME_SCORE).toBeUndefined();expect(prior.every(p=>p.DATE<f.DATE)).toBe(true);return {type:"Straight Win",stakeEligible:true,recommendation:{bet:"A",confidence:80}};},{modelVersion:"test",holdoutStart:"2026-01-03"});expect(r.holdout.accuracy).toBe(1);expect(r.holdout.fixtures).toBe(1);});
