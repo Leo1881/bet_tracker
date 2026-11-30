@@ -27,6 +27,7 @@ import { analyzeRecentForm } from "./services/recentFormService";
 import { assessOpponentStrength } from "./services/opponentStrengthService";
 import { evaluateDoubleChance } from "./services/doubleChanceService";
 import { evaluateDoubleChance12 } from "./services/doubleChance12Service";
+import { evaluateOverUnder } from "./services/overUnderService";
 import {
   getOddsTrapResult,
   ODDS_TRAP_CONFIDENCE_PENALTY,
@@ -2104,7 +2105,7 @@ function App() {
         country,
         league,
         bet,
-        recentFormData,
+        historicalMatchHistory.matches,
       );
 
       // Analyze Double Chance 12 (Home/Away - no draw) - only when draw rate is low
@@ -2675,62 +2676,6 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only run when preference changes
   }, [recommendationSortPreference]);
 
-  // Calculate opponent strength impact based on league position and recent form
-  // Returns a multiplier (0.85 to 1.15) based on opponent strength
-  const calculateOpponentStrengthImpact = (
-    opponentPosition,
-    opponentRecentForm,
-  ) => {
-    let multiplier = 1.0; // Neutral base
-
-    // Factor 1: League Position Impact
-    if (opponentPosition) {
-      const pos = parseInt(opponentPosition);
-      if (pos <= 3) {
-        // Top 3 opponent - reduce confidence (strong opponent)
-        multiplier *= 0.92; // 8% reduction
-      } else if (pos <= 6) {
-        // Top 6 opponent - slight reduction
-        multiplier *= 0.96; // 4% reduction
-      } else if (pos >= 15) {
-        // Bottom 3 opponent - boost confidence (weak opponent)
-        multiplier *= 1.08; // 8% boost
-      } else if (pos >= 12) {
-        // Bottom half opponent - slight boost
-        multiplier *= 1.04; // 4% boost
-      }
-    }
-
-    // Factor 2: Recent Form Impact (opponent's last 5 games)
-    if (opponentRecentForm) {
-      const { wins, draws, losses } = opponentRecentForm;
-      const totalGames = wins + draws + losses;
-
-      if (totalGames >= 3) {
-        // Calculate opponent's recent form score
-        const formScore = (wins + 0.5 * draws) / totalGames;
-
-        // If opponent has poor form (low wins), boost our confidence
-        if (formScore < 0.3) {
-          // Opponent struggling (0-1 wins in last 5) - boost confidence
-          multiplier *= 1.06; // 6% boost
-        } else if (formScore < 0.4) {
-          // Opponent poor form (1-2 wins) - slight boost
-          multiplier *= 1.03; // 3% boost
-        } else if (formScore > 0.7) {
-          // Opponent strong form (3+ wins) - reduce confidence
-          multiplier *= 0.94; // 6% reduction
-        } else if (formScore > 0.6) {
-          // Opponent good form (2-3 wins) - slight reduction
-          multiplier *= 0.97; // 3% reduction
-        }
-      }
-    }
-
-    // Cap the multiplier between 0.85 and 1.15
-    return Math.max(0.85, Math.min(1.15, multiplier));
-  };
-
   // Calculate recent form impact on confidence
   // Returns a multiplier (0.8 to 1.2) based on recent form
   // Enhanced with sequence-based analysis and recency weighting
@@ -3076,7 +3021,7 @@ function App() {
     country,
     league,
     betData,
-    recentFormData,
+    historicalMatches = buildHistoricalMatchHistory(bets).matches,
   ) => {
     // Check if this is an "Avoid" bet
     if (betData.recommendation && betData.recommendation.includes("Avoid")) {
@@ -3091,315 +3036,16 @@ function App() {
       };
     }
 
-    // Get scoring data for both teams
-    const homeTeamGames = (bets || []).filter(
-      (b) =>
-        (b.HOME_TEAM === homeTeam || b.AWAY_TEAM === homeTeam) &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        b.RESULT &&
-        b.RESULT.trim() !== "",
-    );
-
-    const awayTeamGames = (bets || []).filter(
-      (b) =>
-        (b.HOME_TEAM === awayTeam || b.AWAY_TEAM === awayTeam) &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        b.RESULT &&
-        b.RESULT.trim() !== "",
-    );
-
-    // Calculate average goals
-    const homeTotalGoals = homeTeamGames.reduce(
-      (sum, b) => sum + parseInt(b.HOME_SCORE) + parseInt(b.AWAY_SCORE),
-      0,
-    );
-    const homeAvgGoals =
-      homeTeamGames.length > 0 ? homeTotalGoals / homeTeamGames.length : 0;
-
-    const awayTotalGoals = awayTeamGames.reduce(
-      (sum, b) => sum + parseInt(b.HOME_SCORE) + parseInt(b.AWAY_SCORE),
-      0,
-    );
-    const awayAvgGoals =
-      awayTeamGames.length > 0 ? awayTotalGoals / awayTeamGames.length : 0;
-
-    // Calculate combined average
-    const combinedAvgGoals = (homeAvgGoals + awayAvgGoals) / 2;
-
-    // Create a deduplicated set of all games (to avoid double-counting head-to-head matches)
-    const allGamesMap = new Map();
-    [...homeTeamGames, ...awayTeamGames].forEach((game) => {
-      // Use date + home team + away team as unique key
-      const key = `${game.DATE}_${game.HOME_TEAM}_${game.AWAY_TEAM}`;
-      if (!allGamesMap.has(key)) {
-        allGamesMap.set(key, game);
-      }
-    });
-    const allGames = Array.from(allGamesMap.values());
-    const totalGames = allGames.length;
-
-    // If no data, return no clear trend
-    if (totalGames === 0) {
-      return {
-        bet: "No clear trend",
-        confidence: 3, // Standardized low confidence (consistent with other bet types)
-        avgGoals: 0,
-        totalGames: 0,
-        reasoning: "No historical scoring data available",
-      };
-    }
-
-    // Minimum sample size requirement: 7 games
-    // Higher than Straight Win/Double Chance (3 games) because Over/Under analysis requires:
-    // - Scoring data (HOME_SCORE and AWAY_SCORE must exist)
-    // - More complex statistical analysis (over/under rates across multiple goal lines)
-    // This ensures more reliable predictions for goal-based betting
-    const minSampleSize = 7;
-    if (totalGames < minSampleSize) {
-      return {
-        bet: "No clear trend",
-        confidence: 3, // Low confidence due to insufficient data
-        avgGoals: combinedAvgGoals,
-        totalGames: totalGames,
-        reasoning: `Insufficient data (${totalGames} games). Need at least ${minSampleSize} games for reliable over/under predictions.`,
-      };
-    }
-
-    // Calculate actual over/under rates from historical games
-    // Count how many games went over/under each line
-    const goalLines = [1.5, 2.5, 3.5, 4.5];
-    let bestRecommendation = null;
-    let highestConfidence = 0;
-
-    goalLines.forEach((line) => {
-      // Count games where total goals exceeded the line
-      const overGames = allGames.filter((b) => {
-        const totalGoals = parseInt(b.HOME_SCORE) + parseInt(b.AWAY_SCORE);
-        return totalGoals > line;
-      }).length;
-
-      // Count games where total goals were under the line
-      const underGames = allGames.filter((b) => {
-        const totalGoals = parseInt(b.HOME_SCORE) + parseInt(b.AWAY_SCORE);
-        return totalGoals < line;
-      }).length;
-
-      // Calculate actual rates
-      const overRate = totalGames > 0 ? (overGames / totalGames) * 100 : 0;
-      const underRate = totalGames > 0 ? (underGames / totalGames) * 100 : 0;
-
-      // Use Wilson Score for statistical confidence
-      const overWilsonScore =
-        overGames > 0 ? calculateWilsonScore(overGames, totalGames) : 0;
-      const overWilsonRate = overWilsonScore * 100;
-
-      const underWilsonScore =
-        underGames > 0 ? calculateWilsonScore(underGames, totalGames) : 0;
-      const underWilsonRate = underWilsonScore * 100;
-
-      // Calculate confidence based on Wilson Score (similar to Straight Win)
-      // Use a minimum threshold of 60% for confidence
-      const minThreshold = 60; // Minimum 60% rate for any confidence
-      const minDifference = 10; // Must be at least 10% above/below 50%
-
-      // Check OVER recommendation
-      if (
-        overWilsonRate >= minThreshold &&
-        overWilsonRate - 50 >= minDifference
-      ) {
-        // Wilson rate is already in percentage form (0-100%), use it directly
-        const overConfidence = Math.min(overWilsonRate, 100);
-        if (overConfidence > highestConfidence) {
-          highestConfidence = overConfidence;
-          const goalLabel = line === 1.5 ? "2+" : `${line}+`;
-          const cautiousNote =
-            totalGames < 25
-              ? ` Cautious estimate: ${overWilsonRate.toFixed(0)}% (small sample).`
-              : "";
-          bestRecommendation = {
-            bet: `OVER ${line}`,
-            confidence: overConfidence,
-            avgGoals: combinedAvgGoals,
-            totalGames: totalGames,
-            overRate: overRate,
-            overWilsonRate: overWilsonRate,
-            reasoning: `Strong support for Over ${line}: ${overGames} of ${totalGames} past games had ${goalLabel} goals (avg ${combinedAvgGoals.toFixed(1)} total).${cautiousNote}`,
-          };
-        }
-      }
-
-      // Check UNDER recommendation
-      if (
-        underWilsonRate >= minThreshold &&
-        underWilsonRate - 50 >= minDifference
-      ) {
-        // Wilson rate is already in percentage form (0-100%), use it directly
-        const underConfidence = Math.min(underWilsonRate, 100);
-        if (underConfidence > highestConfidence) {
-          highestConfidence = underConfidence;
-          const cautiousNote =
-            totalGames < 25
-              ? ` Cautious estimate: ${underWilsonRate.toFixed(0)}% (small sample).`
-              : "";
-          bestRecommendation = {
-            bet: `UNDER ${line}`,
-            confidence: underConfidence,
-            avgGoals: combinedAvgGoals,
-            totalGames: totalGames,
-            underRate: underRate,
-            underWilsonRate: underWilsonRate,
-            reasoning: `Strong support for Under ${line}: ${underGames} of ${totalGames} past games had fewer than ${line} goals (avg ${combinedAvgGoals.toFixed(1)} total).${cautiousNote}`,
-          };
-        }
-      }
-    });
-
-    // If no clear recommendation found, return neutral
-    if (!bestRecommendation || highestConfidence < 5) {
-      return {
-        bet: "No clear trend",
-        confidence: 3, // Standardized low confidence (consistent with other bet types)
-        avgGoals: combinedAvgGoals,
-        totalGames: totalGames,
-        reasoning: `No strong over/under pattern. Average: ${combinedAvgGoals.toFixed(1)} goals per game (${totalGames} games).`,
-      };
-    }
-
-    // Apply recent form impact for Over/Under
-    // Consider both teams' form - good form tends to favor OVER, poor form favors UNDER
-    const homeFormImpact = calculateRecentFormImpact(
-      recentFormData,
-      true,
-      false,
-    );
-    const awayFormImpact = calculateRecentFormImpact(
-      recentFormData,
-      false,
-      true,
-    );
-    const avgFormImpact = (homeFormImpact + awayFormImpact) / 2;
-
-    // For OVER bets, boost confidence if teams are in good form (scoring more)
-    // For UNDER bets, boost confidence if teams are in poor form (scoring less)
-    const isOverBet = bestRecommendation.bet.includes("OVER");
-    let formMultiplier = 1.0;
-
-    if (isOverBet && avgFormImpact > 1.0) {
-      // Good form favors OVER
-      formMultiplier = avgFormImpact;
-    } else if (!isOverBet && avgFormImpact < 1.0) {
-      // Poor form favors UNDER
-      formMultiplier = 1.0 + (1.0 - avgFormImpact); // Invert the impact
-    } else if (isOverBet && avgFormImpact < 1.0) {
-      // Poor form reduces OVER confidence
-      formMultiplier = avgFormImpact;
-    } else if (!isOverBet && avgFormImpact > 1.0) {
-      // Good form reduces UNDER confidence
-      formMultiplier = 2.0 - avgFormImpact; // Invert the impact
-    }
-
-    // Cap the multiplier
-    formMultiplier = Math.max(0.9, Math.min(1.1, formMultiplier));
-
-    bestRecommendation.confidence = Math.min(
-      bestRecommendation.confidence * formMultiplier,
-      100,
-    );
-
-    // Apply opponent strength impact for Over/Under
-    // Strong teams tend to score more (favor OVER), weak teams concede more (favor OVER)
-    // Weak teams score less (favor UNDER), strong teams concede less (favor UNDER)
-    const homeOpponentPosition =
-      betData.AWAY_TEAM_POSITION_NUMBER || betData.AWAY_TEAM_POSITION;
-    const awayOpponentPosition =
-      betData.HOME_TEAM_POSITION_NUMBER || betData.HOME_TEAM_POSITION;
-    const homeOpponentForm = recentFormData
-      ? {
-          wins: recentFormData.awayWins || 0,
-          draws: recentFormData.awayDraws || 0,
-          losses: recentFormData.awayLosses || 0,
-        }
-      : null;
-    const awayOpponentForm = recentFormData
-      ? {
-          wins: recentFormData.homeWins || 0,
-          draws: recentFormData.homeDraws || 0,
-          losses: recentFormData.homeLosses || 0,
-        }
-      : null;
-
-    // Average opponent strength (both teams' opponents)
-    const homeOpponentStrength = calculateOpponentStrengthImpact(
-      homeOpponentPosition,
-      homeOpponentForm,
-    );
-    const awayOpponentStrength = calculateOpponentStrengthImpact(
-      awayOpponentPosition,
-      awayOpponentForm,
-    );
-    const avgOpponentStrength =
-      (homeOpponentStrength + awayOpponentStrength) / 2;
-
-    // For OVER: weak opponents (higher multiplier) favor more goals
-    // For UNDER: strong opponents (lower multiplier) favor fewer goals
-    let opponentMultiplier = 1.0;
-    if (isOverBet) {
-      // Weak opponents = higher multiplier = more goals expected
-      opponentMultiplier = avgOpponentStrength;
-    } else {
-      // Strong opponents = lower multiplier = fewer goals expected
-      opponentMultiplier = 2.0 - avgOpponentStrength; // Invert
-    }
-
-    // Cap the multiplier
-    opponentMultiplier = Math.max(0.95, Math.min(1.05, opponentMultiplier));
-    bestRecommendation.confidence = Math.min(
-      bestRecommendation.confidence * opponentMultiplier,
-      100,
-    );
-
-    // Add form note to reasoning if applicable (plain language)
-    if (formMultiplier !== 1.0) {
-      const pct = ((formMultiplier - 1) * 100).toFixed(0);
-      const formNote =
-        formMultiplier > 1.0
-          ? ` Recent form adds +${pct}% confidence.`
-          : ` Recent form reduces confidence by ${pct.replace("-", "")}%.`;
-      bestRecommendation.reasoning += formNote;
-    }
-
-    // Add opponent note (short, readable)
-    const shortOpponentDesc = (pos, form) => {
-      const parts = [];
-      if (pos) {
-        const p = parseInt(pos);
-        if (p <= 3) parts.push("top 3");
-        else if (p <= 6) parts.push("top 6");
-        else if (p >= 15) parts.push("bottom 3");
-        else if (p >= 12) parts.push("bottom half");
-      }
-      if (form && form.wins + form.draws + form.losses >= 3) {
-        parts.push(`${form.wins}W-${form.draws}D-${form.losses}L`);
-      }
-      return parts.length ? parts.join(", ") : "moderate opposition";
-    };
-    const homeOppDesc = shortOpponentDesc(
-      homeOpponentPosition,
-      homeOpponentForm,
-    );
-    const awayOppDesc = shortOpponentDesc(
-      awayOpponentPosition,
-      awayOpponentForm,
-    );
-    bestRecommendation.reasoning += ` Opponents: ${homeTeam} vs ${homeOppDesc}; ${awayTeam} vs ${awayOppDesc}.`;
-
-    return bestRecommendation;
+    const a = evaluateOverUnder(historicalMatches, {
+      ...betData, HOME_TEAM: homeTeam, AWAY_TEAM: awayTeam, COUNTRY: country, LEAGUE: league,
+    }, calculateWilsonScore);
+    const fmt = v => v === null ? "unavailable" : v.toFixed(2);
+    const details = `Home scored/conceded ${fmt(a.home.scored)}/${fmt(a.home.conceded)}; away ${fmt(a.away.scored)}/${fmt(a.away.conceded)}. Estimated total ${fmt(a.estimatedGoals)}; recent selected-fixture estimate ${fmt(a.recentEstimate)}. ${a.candidates[0].mandatoryRejected ? a.candidates[0].reason+". " : ""}Actual goal-market odds unavailable.`;
+    if (!a.selected) return {bet:"No clear trend",confidence:0,avgGoals:a.avgGoals,totalGames:a.total,alternatives:a.candidates,reasoning:"No eligible goal line. "+details};
+    const p=a.selected;
+    return {...p,avgGoals:a.avgGoals,totalGames:a.total,totalBets:a.total,alternatives:a.candidates,
+      ...(p.direction==="OVER"?{overRate:p.successRate,overWilsonRate:p.wilsonWinRate}:{underRate:p.successRate,underWilsonRate:p.wilsonWinRate}),
+      reasoning:`${p.hits}/${a.total} unique fixtures supported ${p.bet}; historical success ${p.successRate.toFixed(1)}%, Wilson ${p.wilsonWinRate.toFixed(1)}%. ${details}`};
   };
 
   // Generate detailed reasoning for why a bet should be avoided (reserved for future use)
