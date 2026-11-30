@@ -23,6 +23,7 @@ import { debugLog, debugVerdictLog } from "./utils/debug";
 import { buildHistoricalMatchHistory } from "./services/historicalMatchService";
 import { getStraightWinHistory } from "./services/straightWinHistoryService";
 import { assessStandings } from "./services/standingsService";
+import { analyzeRecentForm } from "./services/recentFormService";
 import {
   getOddsTrapResult,
   ODDS_TRAP_CONFIDENCE_PENALTY,
@@ -2012,6 +2013,7 @@ function App() {
           draws: results.filter((r) => r === "D").length,
           losses: results.filter((r) => r === "L").length,
           sequence: results, // Store sequence for advanced analysis
+          slots: [result5, result4, result3, result2, result1],
         };
       };
 
@@ -2047,6 +2049,7 @@ function App() {
           homeFormFromResults.sequence.length > 0
             ? homeFormFromResults.losses
             : parseInt(bet.LAST_5_LOSSES_HOME) || 0,
+        homeFormSlots: homeFormFromResults.slots,
         homeSequence: homeFormFromResults.sequence, // Store sequence for sequence-based analysis
         awayWins:
           awayFormFromResults.sequence.length > 0
@@ -2060,6 +2063,7 @@ function App() {
           awayFormFromResults.sequence.length > 0
             ? awayFormFromResults.losses
             : parseInt(bet.LAST_5_LOSSES_AWAY) || 0,
+        awayFormSlots: awayFormFromResults.slots,
         awaySequence: awayFormFromResults.sequence, // Store sequence for sequence-based analysis
         formSource: bet.formSource || "current",
         formSeasonLabel: bet.formSeasonLabel || null,
@@ -2777,137 +2781,13 @@ function App() {
   // Returns a multiplier (0.8 to 1.2) based on recent form
   // Enhanced with sequence-based analysis and recency weighting
   const calculateRecentFormImpact = (recentForm, isHomeTeam, isAwayTeam) => {
-    if (!recentForm) return 1.0; // No form data = neutral impact
-
-    let wins, draws, losses, sequence;
-
-    if (isHomeTeam) {
-      wins = recentForm.homeWins || 0;
-      draws = recentForm.homeDraws || 0;
-      losses = recentForm.homeLosses || 0;
-      sequence = recentForm.homeSequence || [];
-    } else if (isAwayTeam) {
-      wins = recentForm.awayWins || 0;
-      draws = recentForm.awayDraws || 0;
-      losses = recentForm.awayLosses || 0;
-      sequence = recentForm.awaySequence || [];
-    } else {
-      return 1.0; // Not applicable
-    }
-
-    const totalGames = wins + draws + losses;
-    if (totalGames === 0) return 1.0; // No recent games = neutral
-
-    // Calculate recent form score (wins + 0.5*draws) / total
-    const formScore = (wins + 0.5 * draws) / totalGames;
-
-    // Base multiplier from form score (0.5 = 0.9x, 1.0 = 1.1x)
-    let multiplier = 0.9 + formScore * 0.4; // Range: 0.9 to 1.3
-
-    // Enhanced analysis if we have sequence data
-    if (sequence && sequence.length > 0) {
-      // Recency weighting: most recent games weighted more heavily
-      // Weights: [0.6, 0.7, 0.8, 0.9, 1.0] for games 5 to 1 (oldest to newest)
-      const recencyWeights = [0.6, 0.7, 0.8, 0.9, 1.0];
-      let weightedScore = 0;
-      let totalWeight = 0;
-
-      sequence.forEach((result, index) => {
-        const weight = recencyWeights[sequence.length - 1 - index] || 1.0;
-        totalWeight += weight;
-        if (result === "W") {
-          weightedScore += weight * 1.0;
-        } else if (result === "D") {
-          weightedScore += weight * 0.5;
-        } else if (result === "L") {
-          weightedScore += weight * 0.0;
-        }
-      });
-
-      if (totalWeight > 0) {
-        const weightedFormScore = weightedScore / totalWeight;
-        // Use weighted score for more accurate multiplier
-        multiplier = 0.9 + weightedFormScore * 0.4;
-      }
-
-      // Sequence-based momentum detection
-      // Check last 3 games for stronger momentum signal
-      const last3Games = sequence.slice(-3);
-      const last3Wins = last3Games.filter((r) => r === "W").length;
-      const last3Losses = last3Games.filter((r) => r === "L").length;
-
-      // Strong recent momentum: 2+ wins in last 3
-      if (last3Wins >= 2 && last3Losses === 0) {
-        multiplier *= 1.06; // Boost for strong recent momentum
-      }
-      // Poor recent momentum: 2+ losses in last 3
-      else if (last3Losses >= 2 && last3Wins === 0) {
-        multiplier *= 0.9; // Reduce for poor recent momentum
-      }
-
-      // Trend analysis: improving vs declining
-      // Compare first half vs second half of sequence
-      if (sequence.length >= 4) {
-        const firstHalf = sequence.slice(0, Math.floor(sequence.length / 2));
-        const secondHalf = sequence.slice(Math.floor(sequence.length / 2));
-
-        const firstHalfScore =
-          firstHalf.reduce((score, r) => {
-            if (r === "W") return score + 1.0;
-            if (r === "D") return score + 0.5;
-            return score;
-          }, 0) / firstHalf.length;
-
-        const secondHalfScore =
-          secondHalf.reduce((score, r) => {
-            if (r === "W") return score + 1.0;
-            if (r === "D") return score + 0.5;
-            return score;
-          }, 0) / secondHalf.length;
-
-        // Improving trend: second half better than first half
-        if (secondHalfScore > firstHalfScore + 0.2) {
-          multiplier *= 1.04; // Boost for improving trend
-        }
-        // Declining trend: second half worse than first half
-        else if (secondHalfScore < firstHalfScore - 0.2) {
-          multiplier *= 0.94; // Reduce for declining trend
-        }
-      }
-
-      // Streak detection: consecutive wins or losses
-      const lastGame = sequence[sequence.length - 1];
-      let streakLength = 1;
-      for (let i = sequence.length - 2; i >= 0; i--) {
-        if (sequence[i] === lastGame) {
-          streakLength++;
-        } else {
-          break;
-        }
-      }
-
-      // Boost for winning streaks, reduce for losing streaks
-      if (lastGame === "W" && streakLength >= 2) {
-        multiplier *= 1.02; // Small boost for winning streak
-      } else if (lastGame === "L" && streakLength >= 2) {
-        multiplier *= 0.98; // Small reduction for losing streak
-      }
-    } else {
-      // Fallback to aggregate-based momentum (backward compatibility)
-      const strongMomentum = wins >= 3 && losses <= 1;
-      const poorMomentum = losses >= 3 && wins <= 1;
-
-      if (strongMomentum) {
-        multiplier *= 1.05; // Boost for strong momentum
-      } else if (poorMomentum) {
-        multiplier *= 0.92; // Reduce for poor momentum
-      }
-    }
-
-    // Cap the multiplier between 0.8 and 1.2
-    multiplier = Math.max(0.8, Math.min(1.2, multiplier));
-
-    return multiplier;
+    if (!recentForm || (!isHomeTeam && !isAwayTeam)) return 1;
+    const prefix = isHomeTeam ? "home" : "away";
+    return analyzeRecentForm(recentForm[prefix + "FormSlots"] || recentForm[prefix + "Sequence"] || [], {
+      wins: recentForm[prefix + "Wins"] || 0,
+      draws: recentForm[prefix + "Draws"] || 0,
+      losses: recentForm[prefix + "Losses"] || 0,
+    }).multiplier;
   };
 
   const analyzeStraightWin = (
