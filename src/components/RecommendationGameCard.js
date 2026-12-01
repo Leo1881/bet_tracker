@@ -2,14 +2,6 @@ import {isTicketReady} from "../services/finalSelectionService";
 import React from "react";
 import AiSecondOpinion from "./AiSecondOpinion";
 
-const isSamePick = (a, b) => {
-  if (!a?.recommendation || !b?.recommendation) return false;
-  return (
-    String(a.type ?? "") === String(b.type ?? "") &&
-    String(a.recommendation.bet ?? "") === String(b.recommendation.bet ?? "")
-  );
-};
-
 const fmtPickLine = (card) => {
   if (!card?.recommendation) return "—";
   const bet = card.recommendation.bet;
@@ -23,6 +15,7 @@ const fmtPickLine = (card) => {
 };
 
 const isCardTicketReady = isTicketReady;
+const metric = v => v == null || !Number.isFinite(Number(v)) ? 'Unavailable' : Number(v).toFixed(1)+'%';
 
 const FormLetters = ({ letters }) => {
   const list = Array.isArray(letters) ? letters : [];
@@ -260,26 +253,13 @@ function RecommendationGameCard({
   aiError,
   aiLoading,
   onFetchAi,
-  renderCalibratedLine,
   onTicket = false,
   ticketBadge = false,
   borderClass = "border-white/10",
   sofaEnrich = null,
 }) {
   const hero = rec.bestBet || rec.primary;
-  const detailAlts = [
-    rec.primary && (!hero || !isSamePick(hero, rec.primary))
-      ? { label: "Primary", card: rec.primary, accent: "yellow" }
-      : null,
-    rec.secondary
-      ? { label: "Secondary", card: rec.secondary, accent: "slate" }
-      : null,
-    rec.tertiary
-      ? { label: "Tertiary", card: rec.tertiary, accent: "orange" }
-      : null,
-  ].filter(
-    (x) => x && x.card && (!filterTicketReady || isCardTicketReady(x.card))
-  );
+  const candidates = rec.candidates || [rec.primary,rec.secondary,rec.tertiary].filter(Boolean);
   const form = rec.recentFormData;
   const formHome = form
     ? `${form.homeWins ?? 0}W-${form.homeDraws ?? 0}D-${form.homeLosses ?? 0}L`
@@ -405,7 +385,7 @@ function RecommendationGameCard({
                 }`}
                 title={`Your record in ${rec.performanceNote.label}`}
               >
-                {rec.performanceNote.label}{" "}
+                Historical bet record: {rec.performanceNote.label}{" "}
                 {(rec.performanceNote.winRate * 100).toFixed(0)}%
               </span>
             )}
@@ -430,7 +410,7 @@ function RecommendationGameCard({
                 className="px-1.5 py-0.5 rounded text-[11px] border bg-indigo-500/15 border-indigo-400/30 text-indigo-200"
                 title={rec.lossRuleNotes.join("\n")}
               >
-                Loss rules
+                Risk warnings
               </span>
             )}
             {rec.proposedBetVerdict != null && (
@@ -469,7 +449,7 @@ function RecommendationGameCard({
         {hero && (!filterTicketReady || isCardTicketReady(hero)) && (
           <div className="rounded-lg border border-purple-400/40 bg-purple-500/10 px-4 py-3">
             <div className="text-purple-300 text-[10px] font-semibold uppercase tracking-wide">
-              Stake pick
+              {hero.recommendation.bet === 'AVOID' ? 'No eligible market' : isTicketReady(hero) ? 'Ticket-eligible recommendation' : 'Analytical recommendation'}
             </div>
             <div className="text-white font-medium mt-0.5">{hero.type}</div>
             <div
@@ -507,7 +487,7 @@ function RecommendationGameCard({
           >
             {expanded
               ? "Hide details"
-              : `Details${detailAlts.length ? ` · ${detailAlts.length} alt` : ""}`}
+              : `Details · ${candidates.length} candidates`}
           </button>
           {!aiResult && !aiLoading && (
             <button
@@ -522,63 +502,27 @@ function RecommendationGameCard({
 
         {expanded && (
           <div className="space-y-3 pt-1 border-t border-white/10">
-            {detailAlts.length > 0 && (
-              <div>
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 mb-2">
-                  Alternatives
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {detailAlts.map(({ label, card, accent }) => {
-                    const accentBorder =
-                      accent === "yellow"
-                        ? "border-l-yellow-400/70"
-                        : accent === "orange"
-                          ? "border-l-orange-400/70"
-                          : "border-l-slate-400/70";
-                    const accentText =
-                      accent === "yellow"
-                        ? "text-yellow-300"
-                        : accent === "orange"
-                          ? "text-orange-300"
-                          : "text-slate-300";
-                    const pickText =
-                      accent === "yellow"
-                        ? "text-green-400"
-                        : accent === "orange"
-                          ? "text-orange-400"
-                          : "text-blue-400";
-                    const tierKey =
-                      label === "Primary"
-                        ? "primary"
-                        : label === "Secondary"
-                          ? "secondary"
-                          : "tertiary";
-                    return (
-                      <div
-                        key={label}
-                        className={`rounded-lg border border-white/10 border-l-2 ${accentBorder} bg-white/[0.03] p-2.5`}
-                      >
-                        <div
-                          className={`${accentText} font-semibold text-[10px] uppercase tracking-wide mb-1`}
-                        >
-                          {label}
-                        </div>
-                        <div className="text-white text-sm">{card.type}</div>
-                        <div className={`text-sm ${pickText}`}>
-                          {fmtPickLine(card)}
-                        </div>
-                        {renderCalibratedLine?.(tierKey, card)}
-                        {card.oddsPerformance?.message && (
-                          <div className="text-[11px] mt-1 text-gray-400">
-                            {card.oddsPerformance.message}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            <div className="space-y-2">
+              <h5 className="text-sm font-semibold text-white">All assessed candidates</h5>
+              <p className="text-xs text-gray-400">Model scores are uncalibrated, not predicted probabilities. Eligibility and ticket readiness are separate.</p>
+              {candidates.map((card,i)=>{
+                const r=card.recommendation || {};
+                return <div key={i} className="rounded-lg border border-white/10 p-3 text-xs text-gray-300 space-y-1">
+                  <div className="font-semibold text-white">{card.type} · {r.bet}</div>
+                  <div>{card.stakeEligible ? "Market eligible" : "Rejected"} · {isTicketReady(card) ? "Ticket eligible" : "Not ticket eligible"}</div>
+                  <div>Historical fixtures: {r.totalBets ?? r.totalGames ?? "Unavailable"}</div>
+                  <div>Evidence source: {r.evidenceSource ?? r.dc12Evidence?.source ?? "Not recorded"}</div>
+                  <div>Historical success: {metric(r.historicalSuccessRate ?? r.successRate ?? r.winRate)}</div>
+                  <div>Wilson score: {metric(r.wilsonWinRate ?? r.overWilsonRate ?? r.underWilsonRate)}</div>
+                  <div>Model score: {metric(r.modelScore ?? r.confidence)}</div>
+                  <div>Risk: {card.riskLevel ?? "Unavailable"} · Evidence: {card.evidenceRisk ?? "Unavailable"}</div>
+                  {(card.eligibilityReasons || []).map((reason,j)=><div key={j} className="text-rose-300">{reason}</div>)}
+                  {(card.lossRuleNotes || []).map((reason,j)=><div key={j} className="text-amber-200">{reason}</div>)}
+                  {r.reasoning && <p>{r.reasoning}</p>}
+                  {card.type==="Double Chance" && r.alternatives?.map(c=><div key={c.side} className="border-t border-white/10 pt-1">{c.team}: {c.unbeaten}/{c.total} unbeaten · Wilson {metric(c.base)} · Score {metric(c.confidence)} · {c.eligible?"Sample sufficient":"Insufficient sample"} · {c.evidenceSource ?? "Source not recorded"}</div>)}
+                </div>;
+              })}
+            </div>
 
             {rec.proposedBetVerdict?.reason &&
               !rec.proposedBetVerdict.agrees && (
