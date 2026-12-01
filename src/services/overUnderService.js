@@ -1,3 +1,4 @@
+import {fixtureEvidence} from "./teamEvidenceService";
 const norm=v=>String(v??"").trim().toLowerCase().replace(/\s+/g," ");
 export const goalDefaults={minSample:7,minWilson:60,minScoring:1.5};
 const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null;
@@ -8,10 +9,8 @@ export function scoringStats(rows,team){
  return {total:rows.length,scored:avg(scored),conceded:avg(conceded)};
 }
 export function evaluateOverUnder(matches,bet,wilson,config=goalDefaults){
- const league=matches.filter(m=>norm(m.COUNTRY)===norm(bet.COUNTRY)&&norm(m.LEAGUE)===norm(bet.LEAGUE));
- const involves=(m,t)=>norm(m.HOME_TEAM)===norm(t)||norm(m.AWAY_TEAM)===norm(t);
- const h=league.filter(m=>involves(m,bet.HOME_TEAM)),a=league.filter(m=>involves(m,bet.AWAY_TEAM));
- const combined=league.filter(m=>involves(m,bet.HOME_TEAM)||involves(m,bet.AWAY_TEAM));
+ const evidence=fixtureEvidence(matches,bet,config.minSample);
+ const h=evidence.home.rows,a=evidence.away.rows,combined=evidence.combined;
  const hv=h.filter(m=>norm(m.HOME_TEAM)===norm(bet.HOME_TEAM)),av=a.filter(m=>norm(m.AWAY_TEAM)===norm(bet.AWAY_TEAM));
  const home=scoringStats(h,bet.HOME_TEAM),away=scoringStats(a,bet.AWAY_TEAM);
  const homeVenue=scoringStats(hv,bet.HOME_TEAM),awayVenue=scoringStats(av,bet.AWAY_TEAM);
@@ -33,9 +32,9 @@ export function evaluateOverUnder(matches,bet,wilson,config=goalDefaults){
   const support=estimatedGoals===null?null:recentEstimate===null?estimatedGoals:0.75*estimatedGoals+0.25*recentEstimate;
   // One bounded contextual adjustment to avoid stacking overlapping scoring evidence.
   const factor=support===null?1:1+Math.max(-0.1,Math.min(0.1,(over?1:-1)*(support-line)*0.04));
-  const confidence=Math.min(100,base*factor);
+  const confidence=Math.min(100,base*factor*(evidence.fallback?0.95:1));
   const eligible=!blocked&&!missing&&total>=config.minSample&&base>=config.minWilson;
-  return {bet:direction+" "+line,line,direction,hits,successRate,wilsonWinRate:base,confidence,eligible,mandatoryRejected:blocked,value:null,reason:blocked?"Both teams average below 1.5 goals scored":missing?"Missing team scoring evidence for Over 1.5":total<config.minSample?"Insufficient unique fixtures":base<config.minWilson?"Wilson below threshold":"Eligible"};
+  return {bet:direction+" "+line,line,direction,hits,successRate,wilsonWinRate:base,confidence,eligible,mandatoryRejected:blocked,value:null,reason:blocked?"Both teams average below 1.5 goals scored":missing?"Missing team scoring evidence for Over 1.5":total<config.minSample?"Insufficient unique fixtures":base<config.minWilson?"Wilson below threshold":evidence.fallback?"Eligible; cross-competition evidence":"Eligible"};
  }));
  const selected=candidates.filter(c=>c.eligible).sort((a,b)=>b.confidence-a.confidence)[0]||null;
  return {selected,candidates,total,avgGoals,home,away,homeVenue,awayVenue,estimatedGoals,recentEstimate};
