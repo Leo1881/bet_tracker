@@ -1,4 +1,5 @@
 const norm=v=>String(v??"").trim().toLowerCase().replace(/\s+/g," ");
+export const preferredTeamSample=7;
 export function teamEvidence(matches,team,country,league,min=3,venue=null){
  const name=norm(team);
  const all=name?matches.filter(m=>norm(m.HOME_TEAM)===name||norm(m.AWAY_TEAM)===name):[];
@@ -8,6 +9,7 @@ export function teamEvidence(matches,team,country,league,min=3,venue=null){
  if(venue&&preferred.length>=min)return {rows:preferred,source:"competition venue",fallback:false};
  if(exact.length>=min)return {rows:exact,source:"competition",fallback:false};
  if(domestic.length>=min)return {rows:domestic,source:"same country cross-competition",fallback:true};
+ if(exact.length && all.length===exact.length)return {rows:exact,source:"competition",fallback:false};
  return {rows:all,source:all.length>exact.length?"cross-competition":"limited competition",fallback:all.length>exact.length};
 }
 export function fixtureEvidence(matches,bet,min=7){
