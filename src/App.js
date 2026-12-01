@@ -1,3 +1,4 @@
+import {teamEvidence} from "./services/teamEvidenceService";
 import { recommendationEvidence, marketPerformance } from "./services/recommendationEvidenceService";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { fetchNewBets, fetchSheetData } from "./utils/fetchSheetData";
@@ -1933,6 +1934,8 @@ function App() {
     const { wins: awayWins, total: awayTotal } = getStraightWinHistory(
       historicalMatches, awayTeam, country, league, "away",
     );
+    const homeSource = teamEvidence(historicalMatches,homeTeam,country,league,3,"home").source;
+    const awaySource = teamEvidence(historicalMatches,awayTeam,country,league,3,"away").source;
     const homeWinRate = homeTotal > 0 ? (homeWins / homeTotal) * 100 : 0;
     const awayWinRate = awayTotal > 0 ? (awayWins / awayTotal) * 100 : 0;
 
@@ -1958,6 +1961,7 @@ function App() {
         const favoredTeam = standings.favored === "home" ? homeTeam : awayTeam;
         return {
           bet: favoredTeam,
+          evidenceSource: `Home: ${homeSource}; away: ${awaySource}`,
           confidence: 45,
           winRate: 0,
           wilsonWinRate: 0,
@@ -1967,6 +1971,7 @@ function App() {
       }
       return {
         bet: "No clear winner",
+        evidenceSource: `Home: ${homeSource}; away: ${awaySource}`,
         confidence: 30, // Low confidence due to insufficient data (30% = old 3/10)
         winRate: Math.max(homeWinRate, awayWinRate),
         totalBets: homeTotal + awayTotal,
@@ -2030,6 +2035,7 @@ function App() {
 
       return {
         bet: homeTeam,
+        evidenceSource: homeSource,
         confidence: confidence,
         winRate: homeWinRate,
         wilsonWinRate: homeWilsonRate,
@@ -2050,6 +2056,7 @@ function App() {
     if (homeBlockedByPosition || awayBlockedByPosition) {
       return {
         bet: "No clear winner",
+        evidenceSource: `Home: ${homeSource}; away: ${awaySource}`,
         confidence: 35,
         winRate: Math.max(homeWinRate, awayWinRate),
         wilsonWinRate: (homeWilsonRate + awayWilsonRate) / 2,
@@ -2081,6 +2088,7 @@ function App() {
 
       return {
         bet: awayTeam,
+        evidenceSource: awaySource,
         confidence: confidence,
         winRate: awayWinRate,
         wilsonWinRate: awayWilsonRate,
@@ -2131,6 +2139,7 @@ function App() {
 
       return {
         bet: "No clear winner",
+        evidenceSource: `Home: ${homeSource}; away: ${awaySource}`,
         confidence: Math.max(confidence, 30), // At least 30% if we have some data
         winRate: Math.max(homeWinRate, awayWinRate),
         wilsonWinRate: avgWilsonRate,
