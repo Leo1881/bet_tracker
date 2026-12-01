@@ -1,15 +1,15 @@
+import {fixtureEvidence} from "./teamEvidenceService";
 import { assessStandings } from "./standingsService";
 const norm=v=>String(v??"").trim().toLowerCase().replace(/\s+/g," ");
 export const dc12Defaults={minSample:7,maxDrawRate:0.2};
 const stats=rows=>({total:rows.length,draws:rows.filter(m=>m.outcome==="D").length,rate:rows.length?rows.filter(m=>m.outcome==="D").length/rows.length:null});
 export function evaluateDoubleChance12(matches,bet,form,wilson,config=dc12Defaults){
  const league=matches.filter(m=>norm(m.COUNTRY)===norm(bet.COUNTRY)&&norm(m.LEAGUE)===norm(bet.LEAGUE));
- const involves=(m,t)=>norm(m.HOME_TEAM)===norm(t)||norm(m.AWAY_TEAM)===norm(t);
- const home=league.filter(m=>involves(m,bet.HOME_TEAM)),away=league.filter(m=>involves(m,bet.AWAY_TEAM));
- const combined=league.filter(m=>involves(m,bet.HOME_TEAM)||involves(m,bet.AWAY_TEAM));
+ const evidence=fixtureEvidence(matches,bet,config.minSample);
+ const home=evidence.home.rows,away=evidence.away.rows,combined=evidence.combined;
  const venue=combined.filter(m=>norm(m.HOME_TEAM)===norm(bet.HOME_TEAM)||norm(m.AWAY_TEAM)===norm(bet.AWAY_TEAM));
- const source=combined.length>=config.minSample?"team fixtures":"selected league fixtures";
- const sample=stats(source==="team fixtures"?combined:league);
+ const source=combined.length>=config.minSample?(evidence.fallback?"cross-competition team fixtures":"team fixtures"):"selected league fixtures";
+ const sample=stats(source!=="selected league fixtures"?combined:league);
  const homeStats=stats(home),awayStats=stats(away),venueStats=stats(venue);
  const base=sample.total?100*wilson(sample.total-sample.draws,sample.total):0;
  const recent=side=>{
@@ -29,7 +29,7 @@ export function evaluateDoubleChance12(matches,bet,form,wilson,config=dc12Defaul
  if(recentRate!==null)signals.push(recentRate);
  if(impliedDraw!==null)signals.push(impliedDraw);
  const excess=sample.rate===null?0:Math.max(0,...signals.map(r=>r-sample.rate));
- const confidence=Math.max(0,base*(1-Math.min(0.15,excess*0.5)));
+ const confidence=Math.max(0,base*(1-Math.min(0.15,excess*0.5))*(evidence.fallback&&source!=="selected league fixtures"?0.95:1));
  const eligible=sample.total>=config.minSample&&sample.rate<config.maxDrawRate;
  return {eligible,confidence:eligible?confidence:0,base,sample,source,homeStats,awayStats,venueStats,recentRate,impliedDraw,standings:standings.reason,reason:sample.total<config.minSample?"Insufficient unique score data":!eligible?"Historical draw rate meets or exceeds rejection threshold":"Historical draw rate below threshold"};
 }
