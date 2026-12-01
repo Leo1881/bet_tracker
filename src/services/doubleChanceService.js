@@ -7,7 +7,7 @@ export function getUnbeatenHistory(matches, team, country, league, side) {
   const evidence=teamEvidence(matches,team,country,league,3,side);
   const selected=evidence.rows;
   const unbeaten=selected.filter(m=>m.outcome==="D"||(m.outcome==="H"&&norm(m.HOME_TEAM)===name)||(m.outcome==="A"&&norm(m.AWAY_TEAM)===name)).length;
-  return {unbeaten,total:selected.length,venueSpecific:evidence.source==="competition venue"};
+  return {unbeaten,total:selected.length,evidenceSource:evidence.source,venueSpecific:evidence.source==="competition venue"};
 }
 export function evaluateDoubleChance(matches, bet, form, wilson) {
   const table=assessStandings(bet);
