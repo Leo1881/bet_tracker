@@ -1,10 +1,10 @@
-import {teamEvidence} from "./teamEvidenceService";
+import {teamEvidence,preferredTeamSample} from "./teamEvidenceService";
 import { assessStandings } from "./standingsService";
 import { assessOpponentStrength } from "./opponentStrengthService";
 const norm = v => String(v ?? "").trim().toLowerCase().replace(/\s+/g," ");
 export function getUnbeatenHistory(matches, team, country, league, side) {
   const name=norm(team);
-  const evidence=teamEvidence(matches,team,country,league,3,side);
+  const evidence=teamEvidence(matches,team,country,league,preferredTeamSample,side);
   const selected=evidence.rows;
   const unbeaten=selected.filter(m=>m.outcome==="D"||(m.outcome==="H"&&norm(m.HOME_TEAM)===name)||(m.outcome==="A"&&norm(m.AWAY_TEAM)===name)).length;
   return {unbeaten,total:selected.length,evidenceSource:evidence.source,venueSpecific:evidence.source==="competition venue"};
@@ -27,7 +27,7 @@ export function evaluateDoubleChance(matches, bet, form, wilson) {
     const formFactor=recent===null?1:0.9+0.2*recent;
     const opponent=assessOpponentStrength(bet,side==="home"?"away":"home",formFor(side==="home"?"away":"home"));
     // Standings already inform opponent strength; no second table multiplier.
-    const confidence=Math.min(100,base*formFactor*opponent.multiplier*(teamEvidence(matches,team,bet.COUNTRY,bet.LEAGUE,3,side).fallback?0.95:1));
+    const confidence=Math.min(100,base*formFactor*opponent.multiplier*(teamEvidence(matches,team,bet.COUNTRY,bet.LEAGUE,preferredTeamSample,side).fallback?0.95:1));
     const marketSupport=implied?100*(implied[side==="home"?0:2]+implied[1]):null;
     // Supporting 1X2 odds are a bounded ranking nudge, not actual DC prices.
     const rank=confidence+(marketSupport===null?0:(marketSupport-50)*0.04);
