@@ -11,6 +11,6 @@ test("independent selection and direct Wilson",()=>{const m=history([1,2,3,4].ma
 test("equal evidence does not force home",()=>expect(evaluateDoubleChance(history([1,2,3].map(d=>row(d,"A","B",0,0))),bet,{},wilson).selected).toBeNull());
 test("insufficient history does not force selection",()=>expect(evaluateDoubleChance(history([row(1,"A","B",1,0)]),bet,{},wilson).selected).toBeNull());
 test("missing odds do not invent market support",()=>expect(evaluateDoubleChance([],bet,{},wilson).candidates[0].marketSupport).toBeNull());
-test("sufficient venue history remains preferred",()=>expect(getUnbeatenHistory(history([row(1,"A","C",0,1),row(2,"A","C",0,1),row(3,"A","C",0,1),row(4,"C","A",0,1)]),"A","X","Y","home")).toMatchObject({unbeaten:0,total:3,venueSpecific:true}));
 
-test("sufficient venue evidence remains preferred",()=>expect(getUnbeatenHistory(history([row(1,"A","C",0,1),row(2,"A","C",0,1),row(3,"A","C",0,1),row(4,"C","A",0,1)]),"A","X","Y","home")).toMatchObject({unbeaten:0,total:3,venueSpecific:true}));
+
+test("seven venue fixtures retain priority",()=>expect(getUnbeatenHistory(history([...Array.from({length:7},(_,i)=>row(i+1,"A","C",0,1)),row(8,"C","A",0,1)]),"A","X","Y","home")).toMatchObject({unbeaten:0,total:7,venueSpecific:true}));
