@@ -10,7 +10,8 @@ test("fallback counts wins from the team's actual venue", () => {
   const {matches} = buildHistoricalMatchHistory([row("1","B","A",0,2),row("2","B","A",1,1)]);
   expect(getStraightWinHistory(matches,"A","X","Y","home")).toEqual({wins:1,total:2});
 });
-test("prefers venue and excludes other leagues", () => {
+test("supplements sparse competition history with other competitions", () => {
   const {matches} = buildHistoricalMatchHistory([row("1","A","B",0,1),row("2","B","A",0,2),{...row("3","A","B",2,0),LEAGUE:"Z"}]);
-  expect(getStraightWinHistory(matches,"A","X","Y","home")).toEqual({wins:0,total:1});
+  expect(getStraightWinHistory(matches,"A","X","Y","home")).toEqual({wins:2,total:3});
 });
+test("sufficient venue history excludes other competitions",()=>{const {matches}=buildHistoricalMatchHistory([row("1","A","B",0,1),row("2","A","B",0,1),row("3","A","B",0,1),{...row("4","A","B",2,0),LEAGUE:"Z"}]);expect(getStraightWinHistory(matches,"A","X","Y","home")).toEqual({wins:0,total:3});});
