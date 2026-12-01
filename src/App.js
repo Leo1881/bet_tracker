@@ -1,4 +1,4 @@
-import {teamEvidence} from "./services/teamEvidenceService";
+import {teamEvidence,preferredTeamSample} from "./services/teamEvidenceService";
 import { recommendationEvidence, marketPerformance } from "./services/recommendationEvidenceService";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { fetchNewBets, fetchSheetData } from "./utils/fetchSheetData";
@@ -1934,8 +1934,8 @@ function App() {
     const { wins: awayWins, total: awayTotal } = getStraightWinHistory(
       historicalMatches, awayTeam, country, league, "away",
     );
-    const homeSource = teamEvidence(historicalMatches,homeTeam,country,league,3,"home").source;
-    const awaySource = teamEvidence(historicalMatches,awayTeam,country,league,3,"away").source;
+    const homeSource = teamEvidence(historicalMatches,homeTeam,country,league,preferredTeamSample,"home").source;
+    const awaySource = teamEvidence(historicalMatches,awayTeam,country,league,preferredTeamSample,"away").source;
     const homeWinRate = homeTotal > 0 ? (homeWins / homeTotal) * 100 : 0;
     const awayWinRate = awayTotal > 0 ? (awayWins / awayTotal) * 100 : 0;
 
