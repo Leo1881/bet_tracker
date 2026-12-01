@@ -12,3 +12,5 @@ test("equal evidence does not force home",()=>expect(evaluateDoubleChance(histor
 test("insufficient history does not force selection",()=>expect(evaluateDoubleChance(history([row(1,"A","B",1,0)]),bet,{},wilson).selected).toBeNull());
 test("missing odds do not invent market support",()=>expect(evaluateDoubleChance([],bet,{},wilson).candidates[0].marketSupport).toBeNull());
 test("sufficient venue history remains preferred",()=>expect(getUnbeatenHistory(history([row(1,"A","C",0,1),row(2,"A","C",0,1),row(3,"A","C",0,1),row(4,"C","A",0,1)]),"A","X","Y","home")).toMatchObject({unbeaten:0,total:3,venueSpecific:true}));
+
+test("sufficient venue evidence remains preferred",()=>expect(getUnbeatenHistory(history([row(1,"A","C",0,1),row(2,"A","C",0,1),row(3,"A","C",0,1),row(4,"C","A",0,1)]),"A","X","Y","home")).toMatchObject({unbeaten:0,total:3,venueSpecific:true}));
