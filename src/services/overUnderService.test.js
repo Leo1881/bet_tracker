@@ -14,3 +14,6 @@ test("recent scoring uses dated prior fixtures",()=>expect(run(seven).recentEsti
 test("insufficient sample cannot qualify",()=>expect(run(seven.slice(0,6)).selected).toBeNull());
 test("no invented value",()=>expect(run(seven).candidates.every(c=>c.value===null)).toBe(true));
 test("one team at threshold does not trigger rejection",()=>expect(run(seven.map((_,i)=>row(i+1,"A","B",2,0))).candidates[0].mandatoryRejected).toBe(false));
+
+test("one-sided scoring permits over 1.5 assessment",()=>{const r=run(seven.map((_,i)=>row(i+1,"A","C",3,0)));expect(r.candidates[0]).toMatchObject({eligible:true,oneSidedScoring:true,mandatoryRejected:false});expect(r.selected.bet).toBe("OVER 1.5");});
+test("no team evidence rejects every line",()=>expect(run([]).candidates.every(c=>!c.eligible)).toBe(true));
