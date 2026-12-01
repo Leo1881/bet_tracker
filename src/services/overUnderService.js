@@ -34,7 +34,7 @@ export function evaluateOverUnder(matches,bet,wilson,config=goalDefaults){
   const factor=support===null?1:1+Math.max(-0.1,Math.min(0.1,(over?1:-1)*(support-line)*0.04));
   const confidence=Math.min(100,base*factor*(evidence.fallback?0.95:1));
   const eligible=!blocked&&!missing&&total>=config.minSample&&base>=config.minWilson;
-  return {bet:direction+" "+line,line,direction,hits,successRate,wilsonWinRate:base,confidence,eligible,mandatoryRejected:blocked,value:null,reason:blocked?"Both teams average below 1.5 goals scored":missing?"Missing team scoring evidence for Over 1.5":total<config.minSample?"Insufficient unique fixtures":base<config.minWilson?"Wilson below threshold":evidence.fallback?"Eligible; cross-competition evidence":"Eligible"};
+  return {evidenceSource:`Home: ${evidence.home.source}; away: ${evidence.away.source}`,bet:direction+" "+line,line,direction,hits,successRate,wilsonWinRate:base,confidence,eligible,mandatoryRejected:blocked,value:null,reason:blocked?"Both teams average below 1.5 goals scored":missing?"Missing team scoring evidence for Over 1.5":total<config.minSample?"Insufficient unique fixtures":base<config.minWilson?"Wilson below threshold":evidence.fallback?"Eligible; cross-competition evidence":"Eligible"};
  }));
  const selected=candidates.filter(c=>c.eligible).sort((a,b)=>b.confidence-a.confidence)[0]||null;
  return {selected,candidates,total,avgGoals,home,away,homeVenue,awayVenue,estimatedGoals,recentEstimate};
