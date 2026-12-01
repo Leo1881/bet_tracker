@@ -2186,6 +2186,7 @@ function App() {
       wilsonWinRate: selected.base,
       totalBets: selected.total,
       dcConfidenceSource: "dc_history",
+      evidenceSource: selected.evidenceSource,
       alternatives,
       reasoning: `${comparison}. Selected ${selected.side === "home" ? "1X" : "X2"} using ${selected.venueSpecific ? "venue-specific" : "all-venue fallback"} history. ${assessment.standings}.${selected.reason}`,
     };
