@@ -15,7 +15,9 @@ export function assessCandidate(option,bet,form={},blacklisted=false,config=sele
  const outcomeRisk=r.modelScore<70?"High":r.modelScore<85?"Medium":"Low";
  if(!r.eligible)reasons.push(r.reason||r.reasoning||"Market not eligible");
  if(r.modelScore<config.minScore)reasons.push("Model score below minimum");
- if(evidenceRisk==="High")warnings.push("Limited evidence: sample, season maturity or previous-season form");
+ if(sample<7)warnings.push("High evidence risk: fewer than seven historical fixtures");
+ if(known.length<2)warnings.push("High evidence risk: missing games played for one or both teams");
+ if(form.formSource==="previous_season")warnings.push("High evidence risk: previous-season form");
  if(blacklisted)warnings.push("Blacklist warning; no automatic exclusion or score penalty");
  if(maturity!==null&&maturity<1)warnings.push("Early season: limited standings evidence");
  const table=assessStandings(bet);
