@@ -12,3 +12,7 @@ test("no high risk ticket exception",()=>expect(isTicketReady({...assessCandidat
 test("ticket never fills with rejected candidates",()=>expect(buildBestTicket([{bestBet:{stakeEligible:false}}])).toEqual([]));
 test("unvalidated probability unavailable",()=>expect(combinedTicketProbability([assessCandidate(option,bet)])).toBeNull());
 test("replay excludes same day and future outcomes",()=>{const rows=[1,2,3].map(i=>({DATE:"2026-01-0"+i,COUNTRY:"X",LEAGUE:"Y",HOME_TEAM:"A",AWAY_TEAM:"B",HOME_SCORE:1,AWAY_SCORE:0}));const r=replayRecommendations(rows,(prior,f)=>{expect(f.HOME_SCORE).toBeUndefined();expect(prior.every(p=>p.DATE<f.DATE)).toBe(true);return {type:"Straight Win",stakeEligible:true,recommendation:{bet:"A",confidence:80}};},{modelVersion:"test",holdoutStart:"2026-01-03"});expect(r.holdout.accuracy).toBe(1);expect(r.holdout.fixtures).toBe(1);});
+
+test("cup missing standings alone is not high evidence risk",()=>expect(assessCandidate(option,{...bet,LEAGUE:"DFB Pokal",HOME_TEAM_GAMES_PLAYED:null}).evidenceRisk).toBe("Medium"));
+test("goal market missing standings alone is not high evidence risk",()=>expect(assessCandidate({...option,type:"Over/Under"},{...bet,HOME_TEAM_GAMES_PLAYED:null}).evidenceRisk).toBe("Medium"));
+test("one-sided goals remain high evidence risk and not ticket eligible",()=>{const c=assessCandidate({...option,type:"Over/Under",recommendation:{...option.recommendation,oneSidedScoring:true}},bet);expect(c.evidenceRisk).toBe("High");expect(isTicketReady(c)).toBe(false);});
