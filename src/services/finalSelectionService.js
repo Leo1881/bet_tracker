@@ -35,17 +35,32 @@ export function assessCandidate(option,bet,form={},blacklisted=false,config=sele
  const missingStandings=known.length<2;
  const previousForm=!goals&&form.formSource==="previous_season";
  const oneSided=goals&&r.oneSidedScoring===true;
- const evidenceRisk=sample<7||(standingsRequired&&missingStandings)||previousForm||oneSided?"High":sample<20||(standingsRequired&&maturity<1)||missingStandings?"Medium":"Low";
+ const table=assessStandings(bet);
+ const crossCompetition=/cross.competition/i.test(String(r.evidenceSource??r.dc12Evidence?.source??""));
+ const invalidTable=/inconsistent|invalid|incomplete|exceed/i.test(table.reason);
+ const evidenceFactors=[];
+ const addEvidence=(level,reason)=>evidenceFactors.push({level,reason});
+ if(!Number.isFinite(Number(sample))||Number(sample)<7)addEvidence("High","Fewer than seven historical fixtures or unknown sample");
+ else if(Number(sample)<20)addEvidence("Medium","Limited historical sample (7–19 fixtures)");
+ if(standingsRequired&&missingStandings)addEvidence("High","Missing games played for one or both teams");
+ else if(missingStandings)addEvidence("Medium","Missing supporting standings");
+ if(previousForm)addEvidence("High","Previous-season form");
+ if(oneSided)addEvidence("High","One-sided scoring history");
+ if(crossCompetition)addEvidence("Medium","Cross-competition historical evidence");
+ if(standingsRequired&&maturity!==null&&maturity<1)addEvidence("Medium","Early-season standings");
+ if(standingsRequired&&invalidTable)addEvidence("Medium","Incomplete or inconsistent standings context");
+ const evidenceRisk=evidenceFactors.some(f=>f.level==="High")?"High":evidenceFactors.length?"Medium":"Low";
  const outcomeRisk=r.modelScore<70?"High":r.modelScore<85?"Medium":"Low";
  if(!r.eligible)reasons.push(r.reason||r.reasoning||"Market not eligible");
  if(r.modelScore<minimumScore)reasons.push(`Model score below minimum (${minimumScore}) for ${key??option.type}`);
+ if(crossCompetition)warnings.push("Medium evidence risk: cross-competition history");
+ if(standingsRequired&&invalidTable)warnings.push("Medium evidence risk: incomplete or inconsistent standings context");
  if(sample<7)warnings.push("High evidence risk: fewer than seven historical fixtures");
  if(missingStandings)warnings.push(standingsRequired?"High evidence risk: missing games played for one or both teams":"Games played unavailable; standings are supporting context for this market or cup");
  if(oneSided)warnings.push("High evidence risk: scoring history available for only one team");
  if(previousForm)warnings.push("High evidence risk: previous-season form");
  if(blacklisted)warnings.push("Blacklist warning; no automatic exclusion or score penalty");
  if(maturity!==null&&maturity<1)warnings.push("Early season: limited standings evidence");
- const table=assessStandings(bet);
  const favoredWins=form[side+"Wins"]||0,oppWins=form[(side==="home"?"away":"home")+"Wins"]||0;
  const favoredCount=favoredWins+(form[side+"Draws"]||0)+(form[side+"Losses"]||0);
  const oppSide=side==="home"?"away":"home";
@@ -57,7 +72,7 @@ export function assessCandidate(option,bet,form={},blacklisted=false,config=sele
  const score=r.modelScore;
  const eligible=reasons.length===0;
  const riskLevel=outcomeRisk==="High"||evidenceRisk==="High"?"High":outcomeRisk==="Medium"||evidenceRisk==="Medium"?"Medium":"Low";
- return {...option,marketKey:key,minimumScore,recommendation:{...r,confidence:score},riskLevel,evidenceRisk,outcomeRisk,adjustedScore:eligible?score:0,bestBetScore:eligible?score:0,stakeEligible:eligible,eligibilityReasons:reasons,lossRuleNotes:warnings,oddsTrapWarning:trap,actualMarketOdds:option.type==="Straight Win"?price:null};
+ return {...option,marketKey:key,minimumScore,recommendation:{...r,confidence:score},riskLevel,evidenceRisk,evidenceFactors,outcomeRisk,adjustedScore:eligible?score:0,bestBetScore:eligible?score:0,stakeEligible:eligible,eligibilityReasons:reasons,lossRuleNotes:warnings,oddsTrapWarning:trap,actualMarketOdds:option.type==="Straight Win"?price:null};
 }
 export function selectBest(cards){
  const ranked=[...cards].sort((a,b)=>Number(b.stakeEligible)-Number(a.stakeEligible)||b.adjustedScore-a.adjustedScore);
