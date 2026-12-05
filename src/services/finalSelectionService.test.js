@@ -37,3 +37,23 @@ test("lower threshold does not bypass mandatory rejection",()=>{
  const c=assessCandidate({...option,recommendation:{...option.recommendation,mandatoryRejected:true}},bet,{},false,{...selectionDefaults,marketThresholds:{SW:50}});
  expect(isTicketReady(c)).toBe(false);
 });
+
+test("cross-competition evidence raises evidence risk without changing score",()=>{
+ const c=assessCandidate({...option,recommendation:{...option.recommendation,evidenceSource:"same country cross-competition"}}, {...bet,LEAGUE:"Cup"});
+ expect(c.evidenceRisk).toBe("Medium");
+ expect(c.outcomeRisk).toBe("Low");
+ expect(c.recommendation.confidence).toBe(90);
+ expect(c.evidenceFactors.some(f=>/Cross-competition/.test(f.reason))).toBe(true);
+});
+test("small sample remains high evidence risk even with strong model score",()=>{
+ const c=assessCandidate({...option,recommendation:{...option.recommendation,totalBets:4}},bet);
+ expect(c.evidenceRisk).toBe("High");
+ expect(c.outcomeRisk).toBe("Low");
+ expect(isTicketReady(c)).toBe(false);
+});
+test("weak score and reliable sample remain separate",()=>{
+ const c=assessCandidate({...option,recommendation:{...option.recommendation,confidence:60}}, {...bet,LEAGUE:"Cup"});
+ expect(c.evidenceRisk).toBe("Low");
+ expect(c.outcomeRisk).toBe("High");
+ expect(isTicketReady(c)).toBe(false);
+});
