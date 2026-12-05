@@ -1,3 +1,4 @@
+import { opponentHistorySupport } from "./services/straightWinHistoryService";
 import {teamEvidence,preferredTeamSample} from "./services/teamEvidenceService";
 import { recommendationEvidence, marketPerformance } from "./services/recommendationEvidenceService";
 import { useEffect, useState, useCallback, useMemo } from "react";
@@ -2014,7 +2015,8 @@ function App() {
 
     if (wouldRecommendHome && !homeBlockedByPosition) {
       // Wilson rate is already a percentage (0-100%), use it directly
-      let confidence = Math.min(0.75*homeWilsonRate+0.25*homeWinRate, 100);
+      const historical = opponentHistorySupport(historicalMatches,homeTeam,awayTeam,country,league,"home","SW",0.75*homeWilsonRate+0.25*homeWinRate,calculateWilsonScore);
+      let confidence = Math.min(historical.score, 100);
       // Apply recent form impact for home team
       const homeFormImpact = calculateRecentFormImpact(
         recentFormData,
@@ -2031,7 +2033,7 @@ function App() {
         homeFormImpact !== 1.0
           ? ` (Recent form: ${homeFormImpact > 1.0 ? "+" : ""}${((homeFormImpact - 1) * 100).toFixed(0)}%)`
           : "";
-      const opponentNote = homeOpponent.description;
+      const opponentNote = homeOpponent.description+historical.note;
 
       return {
         bet: homeTeam,
@@ -2067,7 +2069,8 @@ function App() {
 
     if (wouldRecommendAway && !awayBlockedByPosition) {
       // Wilson rate is already a percentage (0-100%), use it directly
-      let confidence = Math.min(0.75*awayWilsonRate+0.25*awayWinRate, 100);
+      const historical = opponentHistorySupport(historicalMatches,awayTeam,homeTeam,country,league,"away","SW",0.75*awayWilsonRate+0.25*awayWinRate,calculateWilsonScore);
+      let confidence = Math.min(historical.score, 100);
       // Apply recent form impact for away team
       const awayFormImpact = calculateRecentFormImpact(
         recentFormData,
@@ -2084,7 +2087,7 @@ function App() {
         awayFormImpact !== 1.0
           ? ` (Recent form: ${awayFormImpact > 1.0 ? "+" : ""}${((awayFormImpact - 1) * 100).toFixed(0)}%)`
           : "";
-      const opponentNote = awayOpponent.description;
+      const opponentNote = awayOpponent.description+historical.note;
 
       return {
         bet: awayTeam,
