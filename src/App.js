@@ -1,3 +1,4 @@
+import { contextualScore } from "./services/recentFormService";
 import { opponentHistorySupport } from "./services/straightWinHistoryService";
 import {teamEvidence,preferredTeamSample} from "./services/teamEvidenceService";
 import { recommendationEvidence, marketPerformance } from "./services/recommendationEvidenceService";
@@ -2016,24 +2017,10 @@ function App() {
     if (wouldRecommendHome && !homeBlockedByPosition) {
       // Wilson rate is already a percentage (0-100%), use it directly
       const historical = opponentHistorySupport(historicalMatches,homeTeam,awayTeam,country,league,"home","SW",0.75*homeWilsonRate+0.25*homeWinRate,calculateWilsonScore);
-      let confidence = Math.min(historical.score, 100);
-      // Apply recent form impact for home team
-      const homeFormImpact = calculateRecentFormImpact(
-        recentFormData,
-        true,
-        false,
-      );
-      confidence = Math.min(confidence * homeFormImpact, 100);
-
-      // Apply opponent strength impact (away team is opponent)
-      const opponentStrengthImpact = homeOpponent.multiplier;
-      confidence = Math.min(confidence * opponentStrengthImpact, 100);
-
-      const formNote =
-        homeFormImpact !== 1.0
-          ? ` (Recent form: ${homeFormImpact > 1.0 ? "+" : ""}${((homeFormImpact - 1) * 100).toFixed(0)}%)`
-          : "";
-      const opponentNote = homeOpponent.description+historical.note;
+      const context = contextualScore(historical.score,betData,recentFormData,"home","SW",standings);
+      const confidence = context.score;
+      const formNote = context.note;
+      const opponentNote = historical.note;
 
       return {
         bet: homeTeam,
@@ -2070,24 +2057,10 @@ function App() {
     if (wouldRecommendAway && !awayBlockedByPosition) {
       // Wilson rate is already a percentage (0-100%), use it directly
       const historical = opponentHistorySupport(historicalMatches,awayTeam,homeTeam,country,league,"away","SW",0.75*awayWilsonRate+0.25*awayWinRate,calculateWilsonScore);
-      let confidence = Math.min(historical.score, 100);
-      // Apply recent form impact for away team
-      const awayFormImpact = calculateRecentFormImpact(
-        recentFormData,
-        false,
-        true,
-      );
-      confidence = Math.min(confidence * awayFormImpact, 100);
-
-      // Apply opponent strength impact (home team is opponent)
-      const opponentStrengthImpact = awayOpponent.multiplier;
-      confidence = Math.min(confidence * opponentStrengthImpact, 100);
-
-      const formNote =
-        awayFormImpact !== 1.0
-          ? ` (Recent form: ${awayFormImpact > 1.0 ? "+" : ""}${((awayFormImpact - 1) * 100).toFixed(0)}%)`
-          : "";
-      const opponentNote = awayOpponent.description+historical.note;
+      const context = contextualScore(historical.score,betData,recentFormData,"away","SW",standings);
+      const confidence = context.score;
+      const formNote = context.note;
+      const opponentNote = historical.note;
 
       return {
         bet: awayTeam,
