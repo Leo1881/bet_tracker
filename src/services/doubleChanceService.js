@@ -27,7 +27,7 @@ export function evaluateDoubleChance(matches, bet, form, wilson) {
     const formFactor=recent===null?1:0.9+0.2*recent;
     const opponent=assessOpponentStrength(bet,side==="home"?"away":"home",formFor(side==="home"?"away":"home"));
     // Standings already inform opponent strength; no second table multiplier.
-    const confidence=Math.min(100,base*formFactor*opponent.multiplier*(teamEvidence(matches,team,bet.COUNTRY,bet.LEAGUE,preferredTeamSample,side).fallback?0.95:1));
+    const confidence=Math.min(100,(0.75*base+0.25*rate)*formFactor*opponent.multiplier*(teamEvidence(matches,team,bet.COUNTRY,bet.LEAGUE,preferredTeamSample,side).fallback?0.95:1));
     const marketSupport=implied?100*(implied[side==="home"?0:2]+implied[1]):null;
     // Supporting 1X2 odds are a bounded ranking nudge, not actual DC prices.
     const rank=confidence+(marketSupport===null?0:(marketSupport-50)*0.04);
