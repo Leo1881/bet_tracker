@@ -2014,7 +2014,7 @@ function App() {
 
     if (wouldRecommendHome && !homeBlockedByPosition) {
       // Wilson rate is already a percentage (0-100%), use it directly
-      let confidence = Math.min(homeWilsonRate, 100);
+      let confidence = Math.min(0.75*homeWilsonRate+0.25*homeWinRate, 100);
       // Apply recent form impact for home team
       const homeFormImpact = calculateRecentFormImpact(
         recentFormData,
@@ -2067,7 +2067,7 @@ function App() {
 
     if (wouldRecommendAway && !awayBlockedByPosition) {
       // Wilson rate is already a percentage (0-100%), use it directly
-      let confidence = Math.min(awayWilsonRate, 100);
+      let confidence = Math.min(0.75*awayWilsonRate+0.25*awayWinRate, 100);
       // Apply recent form impact for away team
       const awayFormImpact = calculateRecentFormImpact(
         recentFormData,
@@ -2099,7 +2099,7 @@ function App() {
       // Teams have similar Wilson Scores - compare recent form and opponent strength
       const avgWilsonRate = (homeWilsonRate + awayWilsonRate) / 2;
       // Wilson rate is already a percentage (0-100%), use it directly
-      let confidence = Math.min(avgWilsonRate, 100);
+      let confidence = Math.min(0.75*avgWilsonRate+0.25*(homeWinRate+awayWinRate)/2, 100);
 
       // Apply form impact to the stronger team based on recent form
       const homeFormImpact = calculateRecentFormImpact(
