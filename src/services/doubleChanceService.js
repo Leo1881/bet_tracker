@@ -1,7 +1,7 @@
+import { contextualScore } from "./recentFormService";
 import { opponentHistorySupport } from "./straightWinHistoryService";
 import {teamEvidence,preferredTeamSample} from "./teamEvidenceService";
 import { assessStandings } from "./standingsService";
-import { assessOpponentStrength } from "./opponentStrengthService";
 const norm = v => String(v ?? "").trim().toLowerCase().replace(/\s+/g," ");
 export function getUnbeatenHistory(matches, team, country, league, side) {
   const name=norm(team);
@@ -25,15 +25,13 @@ export function evaluateDoubleChance(matches, bet, form, wilson) {
     f.sequence.slice(0,5).forEach((raw,i)=>{const r=norm(raw);if(["w","d","l"].includes(r)){const w=1-i*0.1;sum+=r==="l"?0:w;weights+=w;count++;}});
     if(!count){count=f.wins+f.draws+f.losses;weights=count;sum=f.wins+f.draws;}
     const recent=count>=3?sum/weights:null;
-    const formFactor=recent===null?1:0.9+0.2*recent;
-    const opponent=assessOpponentStrength(bet,side==="home"?"away":"home",formFor(side==="home"?"away":"home"));
-    // Standings already inform opponent strength; no second table multiplier.
     const historical=opponentHistorySupport(matches,team,bet[side==="home"?"AWAY_TEAM":"HOME_TEAM"],bet.COUNTRY,bet.LEAGUE,side,"DC",0.75*base+0.25*rate,wilson);
-    const confidence=Math.min(100,historical.score*formFactor*opponent.multiplier*(teamEvidence(matches,team,bet.COUNTRY,bet.LEAGUE,preferredTeamSample,side).fallback?0.95:1));
+    const context=contextualScore(history.total?historical.score:null,bet,form,side,"DC",table);
+    const confidence=Math.min(100,context.score*(teamEvidence(matches,team,bet.COUNTRY,bet.LEAGUE,preferredTeamSample,side).fallback?0.95:1));
     const marketSupport=implied?100*(implied[side==="home"?0:2]+implied[1]):null;
     // Supporting 1X2 odds are a bounded ranking nudge, not actual DC prices.
     const rank=confidence+(marketSupport===null?0:(marketSupport-50)*0.04);
-    return {side,team,...history,rate,base,confidence,rank,recent,marketSupport,eligible:history.total>=3,reason:opponent.description+historical.note};
+    return {side,team,...history,rate,base,confidence,rank,recent,marketSupport,eligible:history.total>=3,reason:context.note+historical.note};
   });
   const eligible=candidates.filter(c=>c.eligible).sort((a,b)=>b.rank-a.rank);
   // Provisional separation requirement; no forced side on close evidence.
