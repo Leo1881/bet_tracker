@@ -33,7 +33,7 @@ export function evaluateOverUnder(matches,bet,wilson,config=goalDefaults){
   const support=estimatedGoals===null?null:recentEstimate===null?estimatedGoals:0.75*estimatedGoals+0.25*recentEstimate;
   // One bounded contextual adjustment to avoid stacking overlapping scoring evidence.
   const factor=support===null?1:1+Math.max(-0.1,Math.min(0.1,(over?1:-1)*(support-line)*0.04));
-  const confidence=Math.min(100,base*factor*(evidence.fallback?0.95:1));
+  const confidence=Math.min(100,(0.75*base+0.25*(successRate??0))*factor*(evidence.fallback?0.95:1));
   const eligible=!blocked&&!missing&&total>=config.minSample&&base>=config.minWilson;
   return {oneSidedScoring:oneSided,evidenceSource:`Home: ${evidence.home.source}; away: ${evidence.away.source}`,bet:direction+" "+line,line,direction,hits,successRate,wilsonWinRate:base,confidence,eligible,mandatoryRejected:blocked,value:null,reason:blocked?"Both teams average below 1.5 goals scored":missing?"No team scoring evidence":total<config.minSample?"Insufficient unique fixtures":base<config.minWilson?"Wilson below threshold":oneSided?"Eligible; one-sided scoring evidence":evidence.fallback?"Eligible; cross-competition evidence":"Eligible"};
  }));
