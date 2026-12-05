@@ -2017,7 +2017,7 @@ function App() {
     if (wouldRecommendHome && !homeBlockedByPosition) {
       // Wilson rate is already a percentage (0-100%), use it directly
       const historical = opponentHistorySupport(historicalMatches,homeTeam,awayTeam,country,league,"home","SW",0.75*homeWilsonRate+0.25*homeWinRate,calculateWilsonScore);
-      const context = contextualScore(historical.score,betData,recentFormData,"home","SW",standings);
+      const context = contextualScore(historical.score,betData,recentFormData,"home","SW",standings,homeTotal);
       const confidence = context.score;
       const formNote = context.note;
       const opponentNote = historical.note;
@@ -2057,7 +2057,7 @@ function App() {
     if (wouldRecommendAway && !awayBlockedByPosition) {
       // Wilson rate is already a percentage (0-100%), use it directly
       const historical = opponentHistorySupport(historicalMatches,awayTeam,homeTeam,country,league,"away","SW",0.75*awayWilsonRate+0.25*awayWinRate,calculateWilsonScore);
-      const context = contextualScore(historical.score,betData,recentFormData,"away","SW",standings);
+      const context = contextualScore(historical.score,betData,recentFormData,"away","SW",standings,awayTotal);
       const confidence = context.score;
       const formNote = context.note;
       const opponentNote = historical.note;
