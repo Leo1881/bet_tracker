@@ -2,9 +2,27 @@ import {recommendationEvidence} from "./recommendationEvidenceService";
 import {assessStandings} from "./standingsService";
 export const selectionDefaults={minScore:70,shortOdds:1.4,longOdds:1.7,maturityGames:10};
 const norm=v=>String(v??"").trim().toLowerCase();
+export const marketThresholds=Object.freeze(Object.fromEntries(["SW","1X","X2","12",...["Over","Under"].flatMap(side=>[1.5,2.5,3.5,4.5].map(line=>side+" "+line))].map(key=>[key,70])));
+export function marketKey(option,bet){
+ const pick=norm(option.recommendation?.bet);
+ if(option.type==="Straight Win")return "SW";
+ if(option.type==="Double Chance 12")return "12";
+ if(option.type==="Double Chance"){
+   if(pick===norm(bet.HOME_TEAM)+" or draw")return "1X";
+   if(pick===norm(bet.AWAY_TEAM)+" or draw")return "X2";
+ }
+ if(option.type==="Over/Under"){
+   const match=pick.match(/^(over|under) ([1-4]\.5)(?: goals)?$/);
+   if(match)return match[1][0].toUpperCase()+match[1].slice(1)+" "+match[2];
+ }
+ return null;
+}
 const validOdds=v=>Number.isFinite(Number(v))&&Number(v)>1?Number(v):null;
 export function assessCandidate(option,bet,form={},blacklisted=false,config=selectionDefaults){
  const r=recommendationEvidence(option.recommendation), reasons=[], warnings=[];
+ const key=marketKey(option,bet);
+ const configured=config.marketThresholds?.[key]??(config.minScore!==selectionDefaults.minScore?config.minScore:marketThresholds[key])??config.minScore??70;
+ const minimumScore=typeof configured==="number"&&Number.isFinite(configured)&&configured>=0&&configured<=100?configured:70;
  const side=option.teamForBet&&norm(option.teamForBet)===norm(bet.HOME_TEAM)?"home":option.teamForBet&&norm(option.teamForBet)===norm(bet.AWAY_TEAM)?"away":null;
  const price=side?validOdds(bet[side==="home"?"ODDS1":"ODDS2"]):null;
  const games=[bet.HOME_TEAM_GAMES_PLAYED,bet.AWAY_TEAM_GAMES_PLAYED].map(v=>v==null||String(v).trim()===""||!/^\d+$/.test(String(v).trim())?null:Number(v));
@@ -20,7 +38,7 @@ export function assessCandidate(option,bet,form={},blacklisted=false,config=sele
  const evidenceRisk=sample<7||(standingsRequired&&missingStandings)||previousForm||oneSided?"High":sample<20||(standingsRequired&&maturity<1)||missingStandings?"Medium":"Low";
  const outcomeRisk=r.modelScore<70?"High":r.modelScore<85?"Medium":"Low";
  if(!r.eligible)reasons.push(r.reason||r.reasoning||"Market not eligible");
- if(r.modelScore<config.minScore)reasons.push("Model score below minimum");
+ if(r.modelScore<minimumScore)reasons.push(`Model score below minimum (${minimumScore}) for ${key??option.type}`);
  if(sample<7)warnings.push("High evidence risk: fewer than seven historical fixtures");
  if(missingStandings)warnings.push(standingsRequired?"High evidence risk: missing games played for one or both teams":"Games played unavailable; standings are supporting context for this market or cup");
  if(oneSided)warnings.push("High evidence risk: scoring history available for only one team");
@@ -39,7 +57,7 @@ export function assessCandidate(option,bet,form={},blacklisted=false,config=sele
  const score=r.modelScore;
  const eligible=reasons.length===0;
  const riskLevel=outcomeRisk==="High"||evidenceRisk==="High"?"High":outcomeRisk==="Medium"||evidenceRisk==="Medium"?"Medium":"Low";
- return {...option,recommendation:{...r,confidence:score},riskLevel,evidenceRisk,outcomeRisk,adjustedScore:eligible?score:0,bestBetScore:eligible?score:0,stakeEligible:eligible,eligibilityReasons:reasons,lossRuleNotes:warnings,oddsTrapWarning:trap,actualMarketOdds:option.type==="Straight Win"?price:null};
+ return {...option,marketKey:key,minimumScore,recommendation:{...r,confidence:score},riskLevel,evidenceRisk,outcomeRisk,adjustedScore:eligible?score:0,bestBetScore:eligible?score:0,stakeEligible:eligible,eligibilityReasons:reasons,lossRuleNotes:warnings,oddsTrapWarning:trap,actualMarketOdds:option.type==="Straight Win"?price:null};
 }
 export function selectBest(cards){
  const ranked=[...cards].sort((a,b)=>Number(b.stakeEligible)-Number(a.stakeEligible)||b.adjustedScore-a.adjustedScore);
@@ -47,5 +65,5 @@ export function selectBest(cards){
  const best=chosen?{...chosen,selectionReason:"Highest model score among eligible candidates"}:{type:"None",riskLevel:"High",stakeEligible:false,adjustedScore:0,recommendation:{bet:"AVOID",confidence:0,estimatedProbability:null,reasoning:"No candidate satisfies eligibility rules"},eligibilityReasons:["No eligible market"],lossRuleNotes:[]};
  return {ranked,best};
 }
-export function isTicketReady(card){return card?.stakeEligible===true&&card.riskLevel!=="High"&&!card.oddsTrapWarning?.isTrap&&card.recommendation?.confidence>=70;}
+export function isTicketReady(card){return card?.stakeEligible===true&&card.riskLevel!=="High"&&!card.oddsTrapWarning?.isTrap&&card.recommendation?.confidence>=(card.minimumScore??70);}
 export function combinedTicketProbability(cards){const p=cards.map(c=>c.recommendation?.estimatedProbability);return p.length&&p.every(v=>typeof v==="number"&&v>=0&&v<=1)?p.reduce((a,b)=>a*b,1):null;}
