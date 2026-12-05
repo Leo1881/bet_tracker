@@ -29,7 +29,7 @@ export function evaluateDoubleChance12(matches,bet,form,wilson,config=dc12Defaul
  if(recentRate!==null)signals.push(recentRate);
  if(impliedDraw!==null)signals.push(impliedDraw);
  const excess=sample.rate===null?0:Math.max(0,...signals.map(r=>r-sample.rate));
- const confidence=Math.max(0,base*(1-Math.min(0.15,excess*0.5))*(evidence.fallback&&source!=="selected league fixtures"?0.95:1));
+ const confidence=Math.max(0,(0.75*base+0.25*(sample.total?100*(sample.total-sample.draws)/sample.total:0))*(1-Math.min(0.15,excess*0.5))*(evidence.fallback&&source!=="selected league fixtures"?0.95:1));
  const eligible=sample.total>=config.minSample&&sample.rate<config.maxDrawRate;
  return {eligible,confidence:eligible?confidence:0,base,sample,source,homeStats,awayStats,venueStats,recentRate,impliedDraw,standings:standings.reason,reason:sample.total<config.minSample?"Insufficient unique score data":!eligible?"Historical draw rate meets or exceeds rejection threshold":"Historical draw rate below threshold"};
 }
