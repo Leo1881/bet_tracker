@@ -26,5 +26,5 @@ export function assessStandings(bet, config = standingsDefaults) {
   const direction = gap > 0 ? 1 : gap < 0 ? -1 : 0;
   const conservativeGap = direction === 1 ? low : direction === -1 ? -high : 0;
   const strong = relativeGap*maturity >= config.relativeGap && conservativeGap*maturity >= config.pointsGapPerGame;
-  return { homePos, awayPos, favored: strong ? (direction > 0 ? "home" : "away") : null, strong, reason: `Positions ${homePos}/${awayPos} of ${size}; points gap ${Math.abs(gap)}; games played ${hg}/${ag}; home-minus-away points per game range ${low.toFixed(2)} to ${high.toFixed(2)}` };
+  return { homePos, awayPos, maturity, relativeGap, conservativeGap, direction, favored: strong ? (direction > 0 ? "home" : "away") : null, strong, reason: `Positions ${homePos}/${awayPos} of ${size}; points gap ${Math.abs(gap)}; games played ${hg}/${ag}; home-minus-away points per game range ${low.toFixed(2)} to ${high.toFixed(2)}` };
 }
