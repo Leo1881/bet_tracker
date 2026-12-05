@@ -36,9 +36,9 @@ export function analyzeRecentForm(sequence = [], aggregate = {}) {
 }
 
  // Independent contextual components; scores are heuristic, not probabilities.
-export function contextualScore(historical, bet, form={}, side, market, table) {
+export function contextualScore(historical, bet, form={}, side, market, table, sample=7) {
  const dc=market==="DC";
- const weights=dc?[0.55,0.30,0.15]:[0.65,0.20,0.15];
+ const baseWeights=dc?[0.55,0.30,0.15]:[0.65,0.20,0.15];
  const read=(s,opponent)=>{
    const slots=(form[s+"FormSlots"]||form[s+"Sequence"]||[]).slice(0,5);
    const hit=r=>opponent?(r==="L"||(dc&&r==="D")):(r==="W"||(dc&&r==="D"));
@@ -51,8 +51,16 @@ export function contextualScore(historical, bet, form={}, side, market, table) {
  const recent=form.formSource==="previous_season"||own===null?null:opp===null?own:0.8*own+0.2*opp;
  const direction=side==="home"?1:-1;
  const standings=Number.isFinite(table?.conservativeGap)?50+50*table.maturity*table.direction*direction*(0.5*table.relativeGap+0.5*Math.max(0,Math.min(1,table.conservativeGap/1.5))):null;
+ const n=Number.isFinite(sample)?Math.max(0,sample):0;
+ const historyState=historical===null||n===0?"missing":n<7?"limited":"available";
+ const reliability=Math.min(1,n/7);
+ const released=baseWeights[0]*(1-reliability);
+ // Transfer weight only to available current context, not to an unknown component.
+ const contextWeight=(recent===null?0:baseWeights[1])+(standings===null?0:baseWeights[2]);
+ const weights=[baseWeights[0]*reliability,baseWeights[1],baseWeights[2]];
+ if(contextWeight){if(recent!==null)weights[1]+=released*baseWeights[1]/contextWeight;if(standings!==null)weights[2]+=released*baseWeights[2]/contextWeight;}
+ else weights[0]+=released;
  const parts=[historical,recent,standings];
- // Missing context contributes no uplift; retain historical score for its weight.
- const score=historical===null?0:parts.reduce((sum,v,i)=>sum+weights[i]*(v??historical),0);
- return {score,parts,note:" Independent scores: history "+(historical?.toFixed(1)??"unavailable")+", form "+(recent?.toFixed(1)??"unavailable")+", standings "+(standings?.toFixed(1)??"unavailable")+"."};
+ const score=parts.reduce((sum,v,i)=>sum+weights[i]*(v??historical??0),0);
+ return {score,parts,weights,historyState,note:" Independent scores: history "+(historical?.toFixed(1)??"unavailable")+", form "+(recent?.toFixed(1)??"unavailable")+", standings "+(standings?.toFixed(1)??"unavailable")+". History evidence: "+historyState+" ("+n+" fixtures); weights "+weights.map(w=>(100*w).toFixed(1)).join("/")+"%."};
 }
