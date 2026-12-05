@@ -34,3 +34,25 @@ export function analyzeRecentForm(sequence = [], aggregate = {}) {
   }
   return {multiplier:Math.max(0.8,Math.min(1.2,multiplier)),momentum,trend,streak};
 }
+
+ // Independent contextual components; scores are heuristic, not probabilities.
+export function contextualScore(historical, bet, form={}, side, market, table) {
+ const dc=market==="DC";
+ const weights=dc?[0.55,0.30,0.15]:[0.65,0.20,0.15];
+ const read=(s,opponent)=>{
+   const slots=(form[s+"FormSlots"]||form[s+"Sequence"]||[]).slice(0,5);
+   const hit=r=>opponent?(r==="L"||(dc&&r==="D")):(r==="W"||(dc&&r==="D"));
+   let n=0,sum=0,w=0;
+   slots.forEach((v,i)=>{const r=String(v).trim().toUpperCase();if(["W","D","L"].includes(r)){n++;w+=1-i*0.1;sum+=hit(r)?1-i*0.1:0;}});
+   if(n===0){const a=["W","D","L"].map((r,i)=>[r,Number(form[s+["Wins","Draws","Losses"][i]]??0)]);if(a.every(([,v])=>Number.isInteger(v)&&v>=0)){n=a.reduce((x,[,v])=>x+v,0);w=n;sum=a.reduce((x,[r,v])=>x+(hit(r)?v:0),0);}}
+   return n>=3?100*sum/w:null;
+ };
+ const own=read(side,false),opp=read(side==="home"?"away":"home",true);
+ const recent=form.formSource==="previous_season"||own===null?null:opp===null?own:0.8*own+0.2*opp;
+ const direction=side==="home"?1:-1;
+ const standings=Number.isFinite(table?.conservativeGap)?50+50*table.maturity*table.direction*direction*(0.5*table.relativeGap+0.5*Math.max(0,Math.min(1,table.conservativeGap/1.5))):null;
+ const parts=[historical,recent,standings];
+ // Missing context contributes no uplift; retain historical score for its weight.
+ const score=historical===null?0:parts.reduce((sum,v,i)=>sum+weights[i]*(v??historical),0);
+ return {score,parts,note:" Independent scores: history "+(historical?.toFixed(1)??"unavailable")+", form "+(recent?.toFixed(1)??"unavailable")+", standings "+(standings?.toFixed(1)??"unavailable")+"."};
+}
