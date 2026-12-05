@@ -15,7 +15,16 @@ export function assessStandings(bet, config = standingsDefaults) {
   if (gap !== hb - ab || Math.sign(gap) !== Math.sign(awayPos-homePos)) return neutral("Inconsistent standings points or positions");
   const maturity = Math.min(1, Math.min(hg,ag)/config.maturityGames);
   const relativeGap = Math.abs(awayPos-homePos)/(size-1);
-  // Unequal games played: do not infer comparable points per game from gaps alone.
-  const strong = hg === ag && relativeGap*maturity >= config.relativeGap && Math.abs(gap)/hg*maturity >= config.pointsGapPerGame;
-  return { homePos, awayPos, favored: strong ? (gap > 0 ? "home" : "away") : null, strong, reason: `Positions ${homePos}/${awayPos} of ${size}; points gap ${Math.abs(gap)}; games played ${hg}/${ag}` };
+  // Absolute points are unavailable. Bound the unknown bottom team's points
+  // using the standard three-points-per-win system and both teams' games played.
+  // Only recognise a strong advantage if it holds throughout that interval.
+  const maxBottom = Math.min(3*hg-hb, 3*ag-ab);
+  if (maxBottom < 0) return neutral("Points exceed possible totals");
+  const ppgAt = bottom => (bottom+hb)/hg-(bottom+ab)/ag;
+  const low = Math.min(ppgAt(0),ppgAt(maxBottom));
+  const high = Math.max(ppgAt(0),ppgAt(maxBottom));
+  const direction = gap > 0 ? 1 : gap < 0 ? -1 : 0;
+  const conservativeGap = direction === 1 ? low : direction === -1 ? -high : 0;
+  const strong = relativeGap*maturity >= config.relativeGap && conservativeGap*maturity >= config.pointsGapPerGame;
+  return { homePos, awayPos, favored: strong ? (direction > 0 ? "home" : "away") : null, strong, reason: `Positions ${homePos}/${awayPos} of ${size}; points gap ${Math.abs(gap)}; games played ${hg}/${ag}; home-minus-away points per game range ${low.toFixed(2)} to ${high.toFixed(2)}` };
 }
