@@ -26,12 +26,12 @@ export function evaluateDoubleChance(matches, bet, form, wilson) {
     if(!count){count=f.wins+f.draws+f.losses;weights=count;sum=f.wins+f.draws;}
     const recent=count>=3?sum/weights:null;
     const historical=opponentHistorySupport(matches,team,bet[side==="home"?"AWAY_TEAM":"HOME_TEAM"],bet.COUNTRY,bet.LEAGUE,side,"DC",0.75*base+0.25*rate,wilson);
-    const context=contextualScore(history.total?historical.score:null,bet,form,side,"DC",table);
+    const context=contextualScore(history.total?historical.score:null,bet,form,side,"DC",table,history.total);
     const confidence=Math.min(100,context.score*(teamEvidence(matches,team,bet.COUNTRY,bet.LEAGUE,preferredTeamSample,side).fallback?0.95:1));
     const marketSupport=implied?100*(implied[side==="home"?0:2]+implied[1]):null;
     // Supporting 1X2 odds are a bounded ranking nudge, not actual DC prices.
     const rank=confidence+(marketSupport===null?0:(marketSupport-50)*0.04);
-    return {side,team,...history,rate,base,confidence,rank,recent,marketSupport,eligible:history.total>=3,reason:context.note+historical.note};
+    return {side,team,...history,rate,base,confidence,rank,recent,marketSupport,historyState:context.historyState,eligible:history.total>=3,reason:context.note+historical.note};
   });
   const eligible=candidates.filter(c=>c.eligible).sort((a,b)=>b.rank-a.rank);
   // Provisional separation requirement; no forced side on close evidence.
