@@ -1,3 +1,7 @@
+import { contextualScore } from "./services/recentFormService";
+import { opponentHistorySupport } from "./services/straightWinHistoryService";
+import {teamEvidence,preferredTeamSample} from "./services/teamEvidenceService";
+import { recommendationEvidence, marketPerformance } from "./services/recommendationEvidenceService";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { fetchNewBets, fetchSheetData } from "./utils/fetchSheetData";
 import { applyFilters } from "./utils/dataProcessingUtils";
@@ -20,30 +24,17 @@ import {
   getTeamOddsAnalytics as getTeamOddsAnalyticsService,
 } from "./services/oddsAnalyticsService";
 import { debugLog, debugVerdictLog } from "./utils/debug";
-import {
-  getOddsTrapResult,
-  ODDS_TRAP_CONFIDENCE_PENALTY,
-} from "./utils/oddsTrapUtils";
-import { getLossWarning } from "./services/lossPatternService";
+import { buildHistoricalMatchHistory } from "./services/historicalMatchService";
+import { getStraightWinHistory } from "./services/straightWinHistoryService";
+import { assessStandings } from "./services/standingsService";
+import { analyzeRecentForm } from "./services/recentFormService";
+import { assessOpponentStrength } from "./services/opponentStrengthService";
+import { evaluateDoubleChance } from "./services/doubleChanceService";
+import { evaluateDoubleChance12 } from "./services/doubleChance12Service";
+import { evaluateOverUnder } from "./services/overUnderService";
 import { enrichAnalysisWithPreviousSeasonForm } from "./services/previousSeasonFormService";
-import {
-  applyLossPatternScoreAdjustments,
-  applyOddsBandScoreAdjustments,
-  enforceOddsBandStakePick,
-  getBackedTeamOdds,
-} from "./services/recommendationLossRulesService";
-import {
-  getEarlySeasonInfo,
-  applyEarlySeasonScoreAdjustments,
-  capEarlySeasonConfidence,
-} from "./services/earlySeasonService";
-import {
-  fetchPredictionCalibration,
-  getSegmentedAccuracyAdjustment,
-  applyLearningScoreAdjustments,
-  enforceLearningStakePick,
-  applyConfidenceCalibrationToCard,
-} from "./services/predictionCalibrationService";
+import { getEarlySeasonInfo } from "./services/earlySeasonService";
+import { assessCandidate, selectBest } from "./services/finalSelectionService";
 import {
   teamsMatch as teamsMatchNames,
   isTeamNameBlacklisted,
@@ -165,7 +156,6 @@ function App() {
   const [isSavingBetslip, setIsSavingBetslip] = useState(false);
   const [comparisonResults, setComparisonResults] = useState(null);
   const [isComparing, setIsComparing] = useState(false);
-  const [predictionCalibration, setPredictionCalibration] = useState(null);
   // eslint-disable-next-line no-unused-vars
   const [scoringSortConfig, setScoringSortConfig] = useState({
     key: "totalGames",
@@ -1209,68 +1199,6 @@ function App() {
     );
   };
 
-  // Calculate team-specific bet type performance (win rates for each bet type for a specific team)
-  const getTeamBetTypePerformance = (teamName, country, league, betType) => {
-    if (!bets || bets.length === 0) return null;
-
-    const deduplicatedBets = getDeduplicatedBetsForAnalysis;
-    const betsWithResults = deduplicatedBets.filter(
-      (b) => b.RESULT && b.RESULT.trim() !== "",
-    );
-
-    // Filter bets for this specific team in this league/country
-    let teamBets = [];
-
-    if (betType === "Straight Win") {
-      teamBets = betsWithResults.filter(
-        (b) =>
-          b.TEAM_INCLUDED === teamName &&
-          b.COUNTRY === country &&
-          b.LEAGUE === league &&
-          (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-          !b.BET_TYPE?.toLowerCase().includes("double chance") &&
-          !b.BET_TYPE?.toLowerCase().includes("over") &&
-          !b.BET_TYPE?.toLowerCase().includes("under"),
-      );
-    } else if (betType === "Double Chance") {
-      teamBets = betsWithResults.filter(
-        (b) =>
-          b.TEAM_INCLUDED === teamName &&
-          b.COUNTRY === country &&
-          b.LEAGUE === league &&
-          b.BET_TYPE &&
-          b.BET_TYPE.toLowerCase().includes("double chance"),
-      );
-    } else if (betType === "Double Chance 12") {
-      teamBets = []; // DC 12 has no single team
-    } else if (betType === "Over/Under") {
-      teamBets = betsWithResults.filter(
-        (b) =>
-          b.TEAM_INCLUDED === teamName &&
-          b.COUNTRY === country &&
-          b.LEAGUE === league &&
-          b.BET_TYPE &&
-          (b.BET_TYPE.toLowerCase().includes("over") ||
-            b.BET_TYPE.toLowerCase().includes("under")),
-      );
-    }
-
-    if (teamBets.length === 0) return null;
-
-    const wins = teamBets.filter((b) =>
-      b.RESULT.toLowerCase().includes("win"),
-    ).length;
-    const winRate = wins / teamBets.length;
-    const wilsonScore = calculateWilsonScore(wins, teamBets.length);
-
-    return {
-      winRate: winRate,
-      wilsonRate: wilsonScore,
-      totalBets: teamBets.length,
-      wins: wins,
-    };
-  };
-
   // Calculate your overall league performance (all bets in that league regardless of team)
   // Used to factor in whether you tend to do well or poorly when betting on a specific league
   const getLeaguePerformance = (country, league) => {
@@ -1331,346 +1259,7 @@ function App() {
     };
   };
 
-  // Calculate data-driven multipliers based on historical bet type performance
-  const calculateBetTypeMultipliers = () => {
-    if (!bets || bets.length === 0) {
-      // Default multipliers if no data
-      return {
-        straightWin: 1.0,
-        doubleChance: 0.9,
-        doubleChance12: 0.9,
-        overUnder: 0.95,
-      };
-    }
 
-    // Filter bets with results
-    const betsWithResults = bets.filter(
-      (b) => b.RESULT && b.RESULT.trim() !== "",
-    );
-
-    // Calculate win rates for each bet type
-    const straightWinBets = betsWithResults.filter(
-      (b) =>
-        (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-        !b.BET_TYPE?.toLowerCase().includes("double chance") &&
-        !b.BET_TYPE?.toLowerCase().includes("over") &&
-        !b.BET_TYPE?.toLowerCase().includes("under"),
-    );
-    const straightWinWins = straightWinBets.filter((b) =>
-      b.RESULT.toLowerCase().includes("win"),
-    ).length;
-    const straightWinRate =
-      straightWinBets.length > 0 ? straightWinWins / straightWinBets.length : 0;
-
-    const doubleChanceBets = betsWithResults.filter(
-      (b) => b.BET_TYPE && b.BET_TYPE.toLowerCase().includes("double chance"),
-    );
-    const doubleChanceWins = doubleChanceBets.filter((b) =>
-      b.RESULT.toLowerCase().includes("win"),
-    ).length;
-    const doubleChanceRate =
-      doubleChanceBets.length > 0
-        ? doubleChanceWins / doubleChanceBets.length
-        : 0;
-
-    const overUnderBets = betsWithResults.filter(
-      (b) =>
-        b.BET_TYPE &&
-        (b.BET_TYPE.toLowerCase().includes("over") ||
-          b.BET_TYPE.toLowerCase().includes("under")),
-    );
-    const overUnderWins = overUnderBets.filter((b) =>
-      b.RESULT.toLowerCase().includes("win"),
-    ).length;
-    const overUnderRate =
-      overUnderBets.length > 0 ? overUnderWins / overUnderBets.length : 0;
-
-    // Find the highest win rate to use as baseline
-    const maxRate = Math.max(
-      straightWinRate,
-      doubleChanceRate,
-      overUnderRate,
-      0.5,
-    ); // Minimum 0.5 to avoid division issues
-
-    // Calculate small multiplier adjustments (±3-5% max)
-    // Instead of normalizing to best = 1.0 (which creates large differences),
-    // use small adjustments based on performance difference from the best
-    // This keeps confidence as the primary ranking factor, with multipliers as a small boost
-    const maxMultiplierBoost = 0.05; // Maximum 5% boost for best performing type
-    const maxMultiplierPenalty = 0.05; // Maximum 5% penalty for worst performing type
-
-    // Calculate performance difference from best (in decimal form, e.g., 0.75 - 0.65 = 0.10 = 10%)
-    const straightWinDiff = straightWinRate - maxRate;
-    const doubleChanceDiff = doubleChanceRate - maxRate;
-    const overUnderDiff = overUnderRate - maxRate;
-
-    // Convert difference to small multiplier adjustment
-    // Use a scaling factor to keep adjustments small (e.g., 0.5 = 50% of difference becomes multiplier adjustment)
-    // Example: If Double Chance wins 75% and Straight Win wins 65% (10% difference = 0.10),
-    // multiplier adjustment = 0.10 * 0.5 = 0.05, so Straight Win gets 0.95 multiplier
-    // This creates a 5% difference instead of the full 10%, keeping confidence as primary factor
-    const adjustmentScale = 0.5; // Scale down the adjustment (50% of the difference)
-
-    const multipliers = {
-      straightWin:
-        straightWinBets.length >= 10
-          ? Math.max(
-              1.0 - maxMultiplierPenalty,
-              Math.min(
-                1.0 + maxMultiplierBoost,
-                1.0 + straightWinDiff * adjustmentScale,
-              ),
-            )
-          : 1.0, // Default to 1.0 if insufficient data
-      doubleChance:
-        doubleChanceBets.length >= 10
-          ? Math.max(
-              1.0 - maxMultiplierPenalty,
-              Math.min(
-                1.0 + maxMultiplierBoost,
-                1.0 + doubleChanceDiff * adjustmentScale,
-              ),
-            )
-          : 1.0, // Default to 1.0 if insufficient data (no bias)
-      // DC 12 uses same multiplier as DC (no separate 12 bet history)
-      doubleChance12:
-        doubleChanceBets.length >= 10
-          ? Math.max(
-              1.0 - maxMultiplierPenalty,
-              Math.min(
-                1.0 + maxMultiplierBoost,
-                1.0 + doubleChanceDiff * adjustmentScale,
-              ),
-            )
-          : 1.0,
-      overUnder:
-        overUnderBets.length >= 10
-          ? Math.max(
-              1.0 - maxMultiplierPenalty,
-              Math.min(
-                1.0 + maxMultiplierBoost,
-                1.0 + overUnderDiff * adjustmentScale,
-              ),
-            )
-          : 1.0, // Default to 1.0 if insufficient data (no bias)
-    };
-
-    return multipliers;
-  };
-
-  // Helper function to get odds performance notification for a recommendation
-  const getOddsPerformanceNotification = (
-    recommendation,
-    betType,
-    betData,
-    teamOddsAnalytics,
-  ) => {
-    // Skip if recommendation is AVOID
-    if (
-      recommendation.bet === "AVOID" ||
-      recommendation.bet === "No clear winner" ||
-      !recommendation.bet
-    ) {
-      return null;
-    }
-
-    // Always use TEAM_INCLUDED - this is the team you're betting on, not the recommended team
-    // The odds performance should show how well you've done betting on this team at these odds
-    let teamName = betData.TEAM_INCLUDED;
-
-    if (!teamName) {
-      return {
-        type: "no_data",
-        message: "No odds history available for this team",
-      };
-    }
-
-    // Map bet type
-    let mappedBetType = "Win"; // default
-    if (betType === "Straight Win") {
-      mappedBetType = "Win";
-    } else if (betType === "Double Chance") {
-      mappedBetType = "Double Chance";
-    } else if (betType === "Double Chance 12") {
-      mappedBetType = "Double Chance"; // 12 uses same analytics as DC
-    } else if (betType === "Over/Under") {
-      mappedBetType = "Over/Under";
-    }
-
-    // Determine odds for the team
-    let betOdds = 0;
-    const odds1 = parseFloat(betData.ODDS1) || 0;
-    const odds2 = parseFloat(betData.ODDS2) || 0;
-
-    if (
-      teamName &&
-      betData.HOME_TEAM &&
-      teamName.toLowerCase().includes(betData.HOME_TEAM.toLowerCase())
-    ) {
-      betOdds = odds1;
-    } else if (
-      teamName &&
-      betData.AWAY_TEAM &&
-      teamName.toLowerCase().includes(betData.AWAY_TEAM.toLowerCase())
-    ) {
-      betOdds = odds2;
-    } else {
-      // Fallback: use the higher odds
-      betOdds = Math.max(odds1, odds2);
-    }
-
-    if (betOdds <= 0) {
-      return null;
-    }
-
-    // Map odds to range
-    let oddsRange = "1.0-1.5";
-    if (betOdds <= 1.5) oddsRange = "1.0-1.5";
-    else if (betOdds <= 2.0) oddsRange = "1.5-2.0";
-    else if (betOdds <= 3.0) oddsRange = "2.0-3.0";
-    else if (betOdds <= 5.0) oddsRange = "3.0-5.0";
-    else oddsRange = "5.0+";
-
-    // Find team in odds analytics - match by team name, country, and league
-    // First try exact match with country/league, then fallback to team name only
-    let teamOddsData = teamOddsAnalytics.find(
-      (team) =>
-        team.teamName &&
-        teamName &&
-        team.teamName.toLowerCase() === teamName.toLowerCase() &&
-        team.country &&
-        betData.COUNTRY &&
-        team.country.toLowerCase() === betData.COUNTRY.toLowerCase() &&
-        team.league &&
-        betData.LEAGUE &&
-        team.league.toLowerCase() === betData.LEAGUE.toLowerCase(),
-    );
-
-    // Fallback to team name only if no exact match found
-    if (!teamOddsData) {
-      teamOddsData = teamOddsAnalytics.find(
-        (team) =>
-          team.teamName &&
-          teamName &&
-          team.teamName.toLowerCase() === teamName.toLowerCase(),
-      );
-    }
-
-    if (!teamOddsData) {
-      return {
-        type: "no_data",
-        message: "No odds history available for this team",
-      };
-    }
-
-    // Find the odds range data for this team
-    const rangeData = teamOddsData.oddsRanges.find(
-      (r) => r.range === oddsRange,
-    );
-
-    if (!rangeData) {
-      return {
-        type: "no_data",
-        message: "No odds history available for this team",
-      };
-    }
-
-    // Check bet type performance at this odds range
-    const lossBetTypes = rangeData.betTypes?.losses || {};
-    const winBetTypes = rangeData.betTypes?.wins || {};
-
-    // Try to find the bet type - check both exact match and case-insensitive
-    let lossesForBetType = 0;
-    let winsForBetType = 0;
-
-    // First try exact match
-    if (lossBetTypes[mappedBetType] !== undefined) {
-      lossesForBetType = lossBetTypes[mappedBetType];
-    } else {
-      // Try case-insensitive match
-      const betTypeKey = Object.keys(lossBetTypes).find(
-        (key) => key.toLowerCase() === mappedBetType.toLowerCase(),
-      );
-      if (betTypeKey) {
-        lossesForBetType = lossBetTypes[betTypeKey];
-      }
-    }
-
-    if (winBetTypes[mappedBetType] !== undefined) {
-      winsForBetType = winBetTypes[mappedBetType];
-    } else {
-      const betTypeKey = Object.keys(winBetTypes).find(
-        (key) => key.toLowerCase() === mappedBetType.toLowerCase(),
-      );
-      if (betTypeKey) {
-        winsForBetType = winBetTypes[betTypeKey];
-      }
-    }
-
-    const totalForBetType = lossesForBetType + winsForBetType;
-
-    // Check if this is an outlier range
-    const isOutlier =
-      teamOddsData.outlierRanges && teamOddsData.outlierRanges.length > 0
-        ? teamOddsData.outlierRanges.some((or) => or.range === oddsRange)
-        : false;
-    const isMostCommon = oddsRange === teamOddsData.mostCommonRange;
-
-    // Build notification
-    let notification = {
-      type: "info",
-      message: "",
-      oddsRange: oddsRange,
-      betOdds: betOdds.toFixed(2),
-      isOutlier: isOutlier,
-      isMostCommon: isMostCommon,
-    };
-
-    // Check if this bet type has losses at this range
-    if (totalForBetType > 0) {
-      const winRateForBetType = (winsForBetType / totalForBetType) * 100;
-
-      if (lossesForBetType > 0) {
-        // ANY losses = red warning
-        notification.type = "warning";
-        notification.message = `⚠️ ${mappedBetType} bets at odds ${oddsRange} for ${teamName}: ${winsForBetType}W / ${lossesForBetType}L (${winRateForBetType.toFixed(0)}% win rate)`;
-      } else {
-        // No losses = blue info
-        notification.type = "info";
-        notification.message = `✅ ${mappedBetType} bets at odds ${oddsRange} for ${teamName}: ${winsForBetType}W / 0L (100% win rate)`;
-      }
-    } else {
-      // No bet type specific data - check if we should show general range info
-      // But if there are losses in the general range, we should still warn
-      if (rangeData.losses > 0) {
-        notification.type = "warning";
-        notification.message = `⚠️ ${mappedBetType} bets at odds ${oddsRange} for ${teamName}: No specific data, but range has ${rangeData.wins}W / ${rangeData.losses}L`;
-      }
-    }
-
-    // If no bet type specific info and no warning set, provide general range info
-    if (notification.type === "info" && !notification.message) {
-      if (isOutlier) {
-        notification.type = "warning";
-        notification.message = `⚠️ Odds ${betOdds.toFixed(2)} (${oddsRange}) are outlier range - ${teamName} normally bets at ${teamOddsData.mostCommonRange}`;
-      } else if (rangeData.losses > 0) {
-        // If there are losses in the range, show red warning
-        notification.type = "warning";
-        notification.message = `⚠️ Odds ${betOdds.toFixed(2)} (${oddsRange}) - ${teamName} has ${rangeData.bets} bets at this range (${rangeData.wins}W / ${rangeData.losses}L)`;
-      } else if (isMostCommon) {
-        // No losses = blue info
-        notification.type = "info";
-        notification.message = `✅ Odds ${betOdds.toFixed(2)} (${oddsRange}) are in normal range - ${teamName} has ${rangeData.bets} bets at this range (${rangeData.wins}W / 0L)`;
-      } else {
-        // No losses = blue info
-        notification.type = "info";
-        notification.message = `ℹ️ Odds ${betOdds.toFixed(2)} (${oddsRange}) - ${teamName} has ${rangeData.bets} bets at this range (${rangeData.wins}W / 0L)`;
-      }
-    }
-
-    return notification;
-  };
 
   /**
    * Compare user's proposed bet to our bestBet recommendation. Returns agree/disagree and reason when disagree.
@@ -1873,18 +1462,26 @@ function App() {
     };
   };
 
-  const generateBetRecommendations = (analysisResults, calibration = null) => {
+  const generateBetRecommendations = (analysisResults) => {
     if (!analysisResults || analysisResults.length === 0) return [];
 
-    const calibrationData = calibration ?? predictionCalibration;
+
+    // Phase 1: validate match evidence separately from individual betting records.
+    // Market calculations migrate to this dataset in their respective phases.
+    const historicalMatchHistory = buildHistoricalMatchHistory(bets);
+    debugLog("Historical match integrity", {
+      completedFixtures: historicalMatchHistory.matches.length,
+      conflictingFixtures: historicalMatchHistory.diagnostics.conflicts.length,
+      incompleteFixtures: historicalMatchHistory.diagnostics.incompleteFixtures.length,
+      invalidScoreRecords: historicalMatchHistory.diagnostics.invalidScores.length,
+      missingIdentityRecords: historicalMatchHistory.diagnostics.missingIdentity.length,
+    });
 
     // Calculate team odds analytics once for all recommendations
     // Use deduplicated bets to avoid counting duplicate bets multiple times
     const deduplicatedBets = getDeduplicatedBetsForAnalysis;
-    const teamOddsAnalytics = getTeamOddsAnalytics(deduplicatedBets);
 
     // Calculate data-driven multipliers based on historical performance
-    const betTypeMultipliers = calculateBetTypeMultipliers();
 
     // Include all bets (including "Avoid" ones) and sort by confidence
     const sortedBets = analysisResults.sort(
@@ -1998,6 +1595,7 @@ function App() {
           draws: results.filter((r) => r === "D").length,
           losses: results.filter((r) => r === "L").length,
           sequence: results, // Store sequence for advanced analysis
+          slots: [result5, result4, result3, result2, result1],
         };
       };
 
@@ -2033,6 +1631,7 @@ function App() {
           homeFormFromResults.sequence.length > 0
             ? homeFormFromResults.losses
             : parseInt(bet.LAST_5_LOSSES_HOME) || 0,
+        homeFormSlots: homeFormFromResults.slots,
         homeSequence: homeFormFromResults.sequence, // Store sequence for sequence-based analysis
         awayWins:
           awayFormFromResults.sequence.length > 0
@@ -2046,6 +1645,7 @@ function App() {
           awayFormFromResults.sequence.length > 0
             ? awayFormFromResults.losses
             : parseInt(bet.LAST_5_LOSSES_AWAY) || 0,
+        awayFormSlots: awayFormFromResults.slots,
         awaySequence: awayFormFromResults.sequence, // Store sequence for sequence-based analysis
         formSource: bet.formSource || "current",
         formSeasonLabel: bet.formSeasonLabel || null,
@@ -2062,6 +1662,7 @@ function App() {
         league,
         bet,
         recentFormData,
+        historicalMatchHistory.matches,
       );
 
       // Analyze double chance recommendation
@@ -2072,6 +1673,7 @@ function App() {
         league,
         bet,
         recentFormData,
+        historicalMatchHistory.matches,
       );
 
       // Analyze over/under recommendation
@@ -2081,7 +1683,7 @@ function App() {
         country,
         league,
         bet,
-        recentFormData,
+        historicalMatchHistory.matches,
       );
 
       // Analyze Double Chance 12 (Home/Away - no draw) - only when draw rate is low
@@ -2091,6 +1693,8 @@ function App() {
         country,
         league,
         bet,
+        recentFormData,
+        historicalMatchHistory.matches,
       );
 
       // Create array of all bet recommendations with their types
@@ -2115,7 +1719,7 @@ function App() {
           recommendation: overUnderRecommendation,
           riskLevel: "Medium",
         },
-      ];
+      ].map(option => ({...option, recommendation: recommendationEvidence(option.recommendation)}));
 
       // Helper function to determine which team is being bet on for each recommendation
       const getTeamForRecommendation = (rec) => {
@@ -2149,313 +1753,23 @@ function App() {
         if (rec.type === "Double Chance 12") {
           return null;
         }
-        // For Over/Under, we can't determine a specific team, so use the team from the original bet
-        if (rec.type === "Over/Under") {
-          return bet.TEAM_INCLUDED || homeTeam;
-        }
-        return bet.TEAM_INCLUDED || homeTeam;
+        return null;
       };
 
       // Calculate risk-adjusted scores for ranking using data-driven multipliers
       // Use underlying Wilson rate when confidence is capped at 10.0 to preserve actual confidence levels
-      const rankedBets = allBets.map((betOption) => {
-        let baseScore = betOption.recommendation.confidence;
-
-        // If confidence is capped at 100%, use underlying Wilson rate for ranking
-        // This preserves the actual confidence difference when multiple bets are maxed out
-        // Example: Straight Win with 95% Wilson (capped to 100%) vs Double Chance with 85% Wilson (capped to 100%)
-        // We want to use 95% vs 85% for ranking, not 100% vs 100%
-        if (baseScore >= 100.0) {
-          // Check for Wilson rate in different fields based on bet type
-          // Wilson rates are already in percentage form (0-100%)
-          if (betOption.recommendation.wilsonWinRate !== undefined) {
-            // Straight Win or Double Chance: use wilsonWinRate (already percentage)
-            baseScore = betOption.recommendation.wilsonWinRate;
-          } else if (betOption.recommendation.overWilsonRate !== undefined) {
-            // Over/Under: use overWilsonRate or underWilsonRate (already percentage)
-            baseScore = betOption.recommendation.overWilsonRate
-              ? betOption.recommendation.overWilsonRate
-              : betOption.recommendation.underWilsonRate || 0;
-          }
-          // If no Wilson rate available, keep using capped confidence (shouldn't happen)
-        }
-
-        let adjustedScore = baseScore;
-
-        // Soft personal-signal nudges (kept): global bet-type, calibration, team×market, league/country.
-        // Removed for accuracy: day-of-week, SW form/gap boost, stake-pick risk×1.03, double opponent strength.
-        if (betOption.type === "Straight Win") {
-          adjustedScore *= betTypeMultipliers.straightWin;
-        } else if (betOption.type === "Double Chance") {
-          adjustedScore *= betTypeMultipliers.doubleChance;
-        } else if (betOption.type === "Double Chance 12") {
-          adjustedScore *= betTypeMultipliers.doubleChance12;
-        } else if (betOption.type === "Over/Under") {
-          adjustedScore *= betTypeMultipliers.overUnder;
-        }
-
-        // Soft nudge from segmented system prediction accuracy (min sample gated)
-        const calibAdj = getSegmentedAccuracyAdjustment(
-          betOption.type,
-          country,
-          league,
-          calibrationData,
-        );
-        adjustedScore *= calibAdj.multiplier;
-
-        // Factor in team-specific bet type performance for ranking
-        // This ensures teams that perform better on specific bet types rank higher for those bet types
-        const teamForBet = getTeamForRecommendation(betOption);
-        if (
-          teamForBet &&
-          betOption.recommendation.bet !== "AVOID" &&
-          betOption.recommendation.bet !== "No clear winner"
-        ) {
-          const teamPerformance = getTeamBetTypePerformance(
-            teamForBet,
-            country,
-            league,
-            betOption.type,
-          );
-
-          if (teamPerformance && teamPerformance.totalBets >= 3) {
-            // Factor in team-specific performance
-            // If team has good performance (win rate > 50%), boost the score
-            // If team has poor performance (win rate < 40%), penalize the score
-            const performanceMultiplier =
-              teamPerformance.winRate >= 0.5
-                ? 1.0 + (teamPerformance.winRate - 0.5) * 0.4 // Boost up to 20% for 100% win rate
-                : 1.0 - (0.5 - teamPerformance.winRate) * 0.6; // Penalize up to 30% for 0% win rate
-
-            // Apply multiplier, but cap the impact
-            adjustedScore =
-              adjustedScore *
-              Math.max(0.7, Math.min(1.2, performanceMultiplier));
-
-            // Add sample size bonus (more bets = more reliable)
-            if (teamPerformance.totalBets >= 10) {
-              adjustedScore *= 1.05; // 5% bonus for 10+ bets
-            } else if (teamPerformance.totalBets >= 5) {
-              adjustedScore *= 1.02; // 2% bonus for 5+ bets
-            }
-          } else if (teamPerformance && teamPerformance.totalBets < 3) {
-            // Insufficient data - small penalty
-            adjustedScore *= 0.95;
-          }
-        }
-
-        // Factor in your overall league performance (do you tend to win/lose when betting on this league?)
-        const leaguePerformance = getLeaguePerformance(country, league);
-        const countryPerformance = getCountryPerformance(country);
-        const perfToUse = leaguePerformance?.totalBets >= 5
-          ? leaguePerformance
-          : countryPerformance?.totalBets >= 5
-            ? countryPerformance
-            : null;
-        if (perfToUse) {
-          const winRate = perfToUse.winRate;
-          const perfMultiplier =
-            winRate >= 0.5
-              ? Math.min(1.08, 1.0 + (winRate - 0.5) * 0.4) // Up to 8% boost for 70%+ win rate
-              : Math.max(0.8, 1.0 - (0.5 - winRate) * 0.6); // Up to 20% penalty for poor performance
-          adjustedScore = adjustedScore * perfMultiplier;
-        }
-
-        // Hard rules last so soft nudges cannot resurrect a cut market:
-        // loss patterns, odds band, early season.
-        const teamBlacklisted = teamForBet
-          ? isTeamBlacklisted(teamForBet)
-          : isTeamBlacklisted(homeTeam) || isTeamBlacklisted(awayTeam);
-        const lossAdj = applyLossPatternScoreAdjustments({
-          type: betOption.type,
-          recommendation: betOption.recommendation,
-          adjustedScore,
-          teamForBet,
-          bet,
-          homeTeam,
-          awayTeam,
-          country,
-          league,
-          isBlacklistedTeam: teamBlacklisted,
-        });
-        const oddsBandAdj = applyOddsBandScoreAdjustments({
-          type: betOption.type,
-          recommendation: betOption.recommendation,
-          adjustedScore: lossAdj.adjustedScore,
-          teamForBet,
-          bet,
-          homeTeam,
-          awayTeam,
-          // Early season: do not treat prev-season form as "overwhelming"
-          recentFormData: earlySeasonInfo.isEarlySeason
-            ? { ...recentFormData, homeWins: 0, awayWins: 0 }
-            : recentFormData,
-        });
-        const earlyAdj = applyEarlySeasonScoreAdjustments({
-          type: betOption.type,
-          recommendation: betOption.recommendation,
-          adjustedScore: oddsBandAdj.adjustedScore,
-          earlySeasonInfo,
-        });
-        const learningAdj = applyLearningScoreAdjustments({
-          type: betOption.type,
-          adjustedScore: earlyAdj.adjustedScore,
-          country,
-          league,
-          calibration: calibrationData,
-        });
-        const scoreAfterRules = learningAdj.adjustedScore;
-        const displayNotes = [
-          ...lossAdj.notes,
-          ...oddsBandAdj.notes,
-          ...earlyAdj.notes,
-          ...learningAdj.notes,
-          ...(calibAdj.note ? [calibAdj.note] : []),
-        ];
-
-        return {
-          ...betOption,
-          adjustedScore: scoreAfterRules,
-          teamForBet: teamForBet, // Store for later use in Best Bet / stake pick
-          lossRuleNotes: displayNotes,
-          calibrationNote: calibAdj.note || null,
-          calibrationMultiplier: calibAdj.multiplier,
-          learningAction: learningAdj.action,
-        };
+      const goalOptions = (overUnderRecommendation.alternatives || []).map(r=>({type:"Over/Under",recommendation:{...r,totalGames:overUnderRecommendation.totalGames,reasoning:r.reason}}));
+      const options = [...allBets.filter(o=>o.type!=="Over/Under"||!goalOptions.length),...goalOptions];
+      const assessed = options.map(option=>{
+        const teamForBet=getTeamForRecommendation(option);
+        const blacklisted=teamForBet?isTeamBlacklisted(teamForBet):isTeamBlacklisted(homeTeam)||isTeamBlacklisted(awayTeam);
+        return {...assessCandidate({...option,teamForBet},bet,recentFormData,blacklisted),
+          marketPerformance:marketPerformance(deduplicatedBets,country,league,option.type),
+          teamPerformance:teamForBet?marketPerformance(deduplicatedBets,country,league,option.type,teamForBet):null};
       });
-
-      // Sort by adjusted score (highest first)
-      rankedBets.sort((a, b) => b.adjustedScore - a.adjustedScore);
-
-      // Assign rankings
-      const primary = rankedBets[0];
-      const secondary = rankedBets[1];
-      const tertiary = rankedBets[2];
-
-      // Add odds performance notifications and odds trap detection to each recommendation
-      const addOddsTrapToCard = (card, applyConfidencePenalty = true) => {
-        const trap = getOddsTrapResult(bet, card, homeTeam, awayTeam);
-        if (trap) {
-          card.oddsTrapWarning = trap;
-          if (applyConfidencePenalty) {
-            const baseConf = card.recommendation?.confidence ?? 0;
-            card.recommendation = {
-              ...card.recommendation,
-              confidence: Math.max(10, baseConf - ODDS_TRAP_CONFIDENCE_PENALTY),
-            };
-          }
-        }
-      };
-
-      primary.oddsPerformance = getOddsPerformanceNotification(
-        primary.recommendation,
-        primary.type,
-        bet,
-        teamOddsAnalytics,
-      );
-      addOddsTrapToCard(primary);
-
-      secondary.oddsPerformance = getOddsPerformanceNotification(
-        secondary.recommendation,
-        secondary.type,
-        bet,
-        teamOddsAnalytics,
-      );
-      addOddsTrapToCard(secondary);
-
-      tertiary.oddsPerformance = getOddsPerformanceNotification(
-        tertiary.recommendation,
-        tertiary.type,
-        bet,
-        teamOddsAnalytics,
-      );
-      addOddsTrapToCard(tertiary);
-
-      // Stake-pick score: adjustedScore + light value check on backed-team odds.
-      // Opponent strength stays in market confidence only (no second pass here).
-      const bestBetScores = rankedBets.map((betOption) => {
-        const teamForBet = betOption.teamForBet; // Already calculated during ranking
-        let bestBetScore = betOption.adjustedScore; // Start with adjusted score (already includes team-specific performance)
-
-        // Factor in odds value using the backed team's price (ODDS1 home / ODDS2 away),
-        // not always ODDS1 — away favorites were getting a fake EV boost from the dog's price.
-        const backedOdds = getBackedTeamOdds(
-          bet,
-          teamForBet,
-          homeTeam,
-          awayTeam,
-        );
-        const recommendationOdds =
-          backedOdds != null && backedOdds > 1 ? backedOdds : odds;
-        const impliedProbability = 1 / recommendationOdds;
-        const confidenceProbability = betOption.recommendation.confidence / 100;
-
-        // Light value nudge (capped) — confidence vs backed price
-        const valueMultiplier =
-          confidenceProbability > impliedProbability
-            ? 1.0 + (confidenceProbability - impliedProbability) * 0.2
-            : 1.0 - (impliedProbability - confidenceProbability) * 0.15;
-
-        bestBetScore =
-          bestBetScore * Math.max(0.9, Math.min(1.15, valueMultiplier));
-
-        return {
-          ...betOption,
-          bestBetScore: bestBetScore,
-          teamForBet: teamForBet,
-        };
-      });
-
-      // Sort by stake-pick score (tie-break: safer markets slightly preferred)
-      const typeOrder = {
-        "Double Chance": 0,
-        "Straight Win": 1,
-        "Double Chance 12": 2,
-        "Over/Under": 3,
-      };
-      bestBetScores.sort((a, b) => {
-        const scoreDiff = b.bestBetScore - a.bestBetScore;
-        if (Math.abs(scoreDiff) > 0.0001) return scoreDiff;
-        return (typeOrder[a.type] ?? 99) - (typeOrder[b.type] ?? 99);
-      });
-      const bandPick = enforceOddsBandStakePick({
-        stakePick: bestBetScores[0],
-        rankedOptions: bestBetScores,
-        bet,
-        homeTeam,
-        awayTeam,
-        recentFormData,
-      });
-      let bestBet = bandPick.stakePick;
-      if (bandPick.notes.length > 0) {
-        bestBet.lossRuleNotes = [
-          ...new Set([...(bestBet.lossRuleNotes || []), ...bandPick.notes]),
-        ];
-      }
-
-      const learningPick = enforceLearningStakePick({
-        stakePick: bestBet,
-        rankedOptions: bestBetScores,
-        country,
-        league,
-        calibration: calibrationData,
-      });
-      bestBet = learningPick.stakePick;
-      if (learningPick.notes.length > 0) {
-        bestBet.lossRuleNotes = [
-          ...new Set([...(bestBet.lossRuleNotes || []), ...learningPick.notes]),
-        ];
-      }
-
-      // Add odds performance notification and odds trap display to best bet (confidence already reduced if bestBet shares ref with primary)
-      addOddsTrapToCard(bestBet, false);
-      bestBet.oddsPerformance = getOddsPerformanceNotification(
-        bestBet.recommendation,
-        bestBet.type,
-        bet,
-        teamOddsAnalytics,
-      );
-
+      const {ranked:rankedBets,best:bestBet}=selectBest(assessed);
+      const [primary,secondary,tertiary]=rankedBets;
+      // Historical odds notifications are intentionally inactive: market-specific prices unavailable.
       const proposedBetVerdict = getProposedBetVerdict(
         bet,
         bestBet,
@@ -2497,35 +1811,10 @@ function App() {
       }
 
       // Odds based on recommended team: ODDS1 = home, ODDS2 = away, fallback for Over/Under/AVOID
-      const displayOdds = (() => {
-        const teamForBet = bestBet?.teamForBet;
-        const h = (homeTeam || "").toLowerCase();
-        const a = (awayTeam || "").toLowerCase();
-        const t = (teamForBet || "").toLowerCase();
-        if (teamForBet && (h.includes(t) || t.includes(h))) {
-          return parseFloat(bet.ODDS1) || 2.0;
-        }
-        if (teamForBet && (a.includes(t) || t.includes(a))) {
-          return parseFloat(bet.ODDS2) || 2.0;
-        }
-        return odds; // Fallback for Over/Under, AVOID, etc: use ODDS1
-      })();
+      const displayOdds = bestBet.actualMarketOdds ?? null;
 
       // Loss pattern warning: check if past bets on this team/league match poor performance
-      let lossWarning = null;
-      if (
-        bestBet &&
-        bestBet.bet !== "AVOID" &&
-        bestBet.bet !== "No clear winner" &&
-        bestBet.teamForBet
-      ) {
-        lossWarning = getLossWarning(deduplicatedBets, {
-          team: bestBet.teamForBet,
-          country,
-          league,
-          betType: bestBet.type,
-        });
-      }
+      const lossWarning = null;
 
       // Blacklist notice only — still show the game and stake pick
       const blacklistedSides = [];
@@ -2541,52 +1830,8 @@ function App() {
 
       // Stake pick = bestBet (single decision). Primary/Secondary/Tertiary are alternatives.
       // Learn from prediction accuracy: blend confidence toward empirical hit rates.
-      let calibratedBest = applyConfidenceCalibrationToCard(
-        bestBet,
-        country,
-        league,
-        calibrationData,
-      );
-      let calibratedPrimary = applyConfidenceCalibrationToCard(
-        primary,
-        country,
-        league,
-        calibrationData,
-      );
-      let calibratedSecondary = applyConfidenceCalibrationToCard(
-        secondary,
-        country,
-        league,
-        calibrationData,
-      );
-      let calibratedTertiary = applyConfidenceCalibrationToCard(
-        tertiary,
-        country,
-        league,
-        calibrationData,
-      );
-
-      const stakeConfidence = capEarlySeasonConfidence(
-        calibratedBest?.recommendation?.confidence ?? confidence,
-        earlySeasonInfo,
-      );
-      if (
-        earlySeasonInfo.isEarlySeason &&
-        calibratedBest?.recommendation &&
-        typeof calibratedBest.recommendation.confidence === "number"
-      ) {
-        calibratedBest = {
-          ...calibratedBest,
-          recommendation: {
-            ...calibratedBest.recommendation,
-            confidence: capEarlySeasonConfidence(
-              calibratedBest.recommendation.confidence,
-              earlySeasonInfo,
-            ),
-          },
-        };
-      }
-
+      const calibratedBest=bestBet, calibratedPrimary=primary, calibratedSecondary=secondary, calibratedTertiary=tertiary;
+      const stakeConfidence=bestBet.recommendation.confidence;
       const lossRuleNotesCalibrated = [
         ...new Set(
           [
@@ -2609,6 +1854,7 @@ function App() {
         league: bet.LEAGUE,
         country: bet.COUNTRY,
         bestBet: calibratedBest,
+        candidates: rankedBets,
         primary: calibratedPrimary,
         secondary: calibratedSecondary,
         tertiary: calibratedTertiary,
@@ -2643,255 +1889,23 @@ function App() {
     if (analysisResults && analysisResults.length > 0) {
       const recommendations = generateBetRecommendations(
         analysisResults,
-        predictionCalibration,
       );
       setBetRecommendations(recommendations);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only run when preference changes
   }, [recommendationSortPreference]);
 
-  // Calculate opponent strength impact based on league position and recent form
-  // Returns a multiplier (0.85 to 1.15) based on opponent strength
-  const calculateOpponentStrengthImpact = (
-    opponentPosition,
-    opponentRecentForm,
-  ) => {
-    let multiplier = 1.0; // Neutral base
-
-    // Factor 1: League Position Impact
-    if (opponentPosition) {
-      const pos = parseInt(opponentPosition);
-      if (pos <= 3) {
-        // Top 3 opponent - reduce confidence (strong opponent)
-        multiplier *= 0.92; // 8% reduction
-      } else if (pos <= 6) {
-        // Top 6 opponent - slight reduction
-        multiplier *= 0.96; // 4% reduction
-      } else if (pos >= 15) {
-        // Bottom 3 opponent - boost confidence (weak opponent)
-        multiplier *= 1.08; // 8% boost
-      } else if (pos >= 12) {
-        // Bottom half opponent - slight boost
-        multiplier *= 1.04; // 4% boost
-      }
-    }
-
-    // Factor 2: Recent Form Impact (opponent's last 5 games)
-    if (opponentRecentForm) {
-      const { wins, draws, losses } = opponentRecentForm;
-      const totalGames = wins + draws + losses;
-
-      if (totalGames >= 3) {
-        // Calculate opponent's recent form score
-        const formScore = (wins + 0.5 * draws) / totalGames;
-
-        // If opponent has poor form (low wins), boost our confidence
-        if (formScore < 0.3) {
-          // Opponent struggling (0-1 wins in last 5) - boost confidence
-          multiplier *= 1.06; // 6% boost
-        } else if (formScore < 0.4) {
-          // Opponent poor form (1-2 wins) - slight boost
-          multiplier *= 1.03; // 3% boost
-        } else if (formScore > 0.7) {
-          // Opponent strong form (3+ wins) - reduce confidence
-          multiplier *= 0.94; // 6% reduction
-        } else if (formScore > 0.6) {
-          // Opponent good form (2-3 wins) - slight reduction
-          multiplier *= 0.97; // 3% reduction
-        }
-      }
-    }
-
-    // Cap the multiplier between 0.85 and 1.15
-    return Math.max(0.85, Math.min(1.15, multiplier));
-  };
-
-  // Get opponent status description for reasoning
-  const getOpponentStatusDescription = (
-    opponentPosition,
-    opponentRecentForm,
-  ) => {
-    const statusParts = [];
-
-    if (opponentPosition) {
-      const pos = parseInt(opponentPosition);
-      if (pos <= 3) {
-        statusParts.push(`top 3`);
-      } else if (pos <= 6) {
-        statusParts.push(`top 6`);
-      } else if (pos >= 15) {
-        statusParts.push(`bottom 3`);
-      } else if (pos >= 12) {
-        statusParts.push(`bottom half`);
-      }
-    }
-
-    if (opponentRecentForm) {
-      const { wins, draws, losses } = opponentRecentForm;
-      const totalGames = wins + draws + losses;
-
-      if (totalGames >= 3) {
-        const formScore = (wins + 0.5 * draws) / totalGames;
-        if (formScore < 0.3) {
-          statusParts.push(
-            `struggling form (${wins}W-${draws}D-${losses}L in last 5)`,
-          );
-        } else if (formScore < 0.4) {
-          statusParts.push(
-            `poor form (${wins}W-${draws}D-${losses}L in last 5)`,
-          );
-        } else if (formScore > 0.7) {
-          statusParts.push(
-            `strong form (${wins}W-${draws}D-${losses}L in last 5)`,
-          );
-        } else if (formScore > 0.6) {
-          statusParts.push(
-            `good form (${wins}W-${draws}D-${losses}L in last 5)`,
-          );
-        }
-      }
-    }
-
-    return statusParts.length > 0
-      ? ` (Opponent: ${statusParts.join(", ")})`
-      : "";
-  };
-
   // Calculate recent form impact on confidence
   // Returns a multiplier (0.8 to 1.2) based on recent form
   // Enhanced with sequence-based analysis and recency weighting
   const calculateRecentFormImpact = (recentForm, isHomeTeam, isAwayTeam) => {
-    if (!recentForm) return 1.0; // No form data = neutral impact
-
-    let wins, draws, losses, sequence;
-
-    if (isHomeTeam) {
-      wins = recentForm.homeWins || 0;
-      draws = recentForm.homeDraws || 0;
-      losses = recentForm.homeLosses || 0;
-      sequence = recentForm.homeSequence || [];
-    } else if (isAwayTeam) {
-      wins = recentForm.awayWins || 0;
-      draws = recentForm.awayDraws || 0;
-      losses = recentForm.awayLosses || 0;
-      sequence = recentForm.awaySequence || [];
-    } else {
-      return 1.0; // Not applicable
-    }
-
-    const totalGames = wins + draws + losses;
-    if (totalGames === 0) return 1.0; // No recent games = neutral
-
-    // Calculate recent form score (wins + 0.5*draws) / total
-    const formScore = (wins + 0.5 * draws) / totalGames;
-
-    // Base multiplier from form score (0.5 = 0.9x, 1.0 = 1.1x)
-    let multiplier = 0.9 + formScore * 0.4; // Range: 0.9 to 1.3
-
-    // Enhanced analysis if we have sequence data
-    if (sequence && sequence.length > 0) {
-      // Recency weighting: most recent games weighted more heavily
-      // Weights: [0.6, 0.7, 0.8, 0.9, 1.0] for games 5 to 1 (oldest to newest)
-      const recencyWeights = [0.6, 0.7, 0.8, 0.9, 1.0];
-      let weightedScore = 0;
-      let totalWeight = 0;
-
-      sequence.forEach((result, index) => {
-        const weight = recencyWeights[sequence.length - 1 - index] || 1.0;
-        totalWeight += weight;
-        if (result === "W") {
-          weightedScore += weight * 1.0;
-        } else if (result === "D") {
-          weightedScore += weight * 0.5;
-        } else if (result === "L") {
-          weightedScore += weight * 0.0;
-        }
-      });
-
-      if (totalWeight > 0) {
-        const weightedFormScore = weightedScore / totalWeight;
-        // Use weighted score for more accurate multiplier
-        multiplier = 0.9 + weightedFormScore * 0.4;
-      }
-
-      // Sequence-based momentum detection
-      // Check last 3 games for stronger momentum signal
-      const last3Games = sequence.slice(-3);
-      const last3Wins = last3Games.filter((r) => r === "W").length;
-      const last3Losses = last3Games.filter((r) => r === "L").length;
-
-      // Strong recent momentum: 2+ wins in last 3
-      if (last3Wins >= 2 && last3Losses === 0) {
-        multiplier *= 1.06; // Boost for strong recent momentum
-      }
-      // Poor recent momentum: 2+ losses in last 3
-      else if (last3Losses >= 2 && last3Wins === 0) {
-        multiplier *= 0.9; // Reduce for poor recent momentum
-      }
-
-      // Trend analysis: improving vs declining
-      // Compare first half vs second half of sequence
-      if (sequence.length >= 4) {
-        const firstHalf = sequence.slice(0, Math.floor(sequence.length / 2));
-        const secondHalf = sequence.slice(Math.floor(sequence.length / 2));
-
-        const firstHalfScore =
-          firstHalf.reduce((score, r) => {
-            if (r === "W") return score + 1.0;
-            if (r === "D") return score + 0.5;
-            return score;
-          }, 0) / firstHalf.length;
-
-        const secondHalfScore =
-          secondHalf.reduce((score, r) => {
-            if (r === "W") return score + 1.0;
-            if (r === "D") return score + 0.5;
-            return score;
-          }, 0) / secondHalf.length;
-
-        // Improving trend: second half better than first half
-        if (secondHalfScore > firstHalfScore + 0.2) {
-          multiplier *= 1.04; // Boost for improving trend
-        }
-        // Declining trend: second half worse than first half
-        else if (secondHalfScore < firstHalfScore - 0.2) {
-          multiplier *= 0.94; // Reduce for declining trend
-        }
-      }
-
-      // Streak detection: consecutive wins or losses
-      const lastGame = sequence[sequence.length - 1];
-      let streakLength = 1;
-      for (let i = sequence.length - 2; i >= 0; i--) {
-        if (sequence[i] === lastGame) {
-          streakLength++;
-        } else {
-          break;
-        }
-      }
-
-      // Boost for winning streaks, reduce for losing streaks
-      if (lastGame === "W" && streakLength >= 2) {
-        multiplier *= 1.02; // Small boost for winning streak
-      } else if (lastGame === "L" && streakLength >= 2) {
-        multiplier *= 0.98; // Small reduction for losing streak
-      }
-    } else {
-      // Fallback to aggregate-based momentum (backward compatibility)
-      const strongMomentum = wins >= 3 && losses <= 1;
-      const poorMomentum = losses >= 3 && wins <= 1;
-
-      if (strongMomentum) {
-        multiplier *= 1.05; // Boost for strong momentum
-      } else if (poorMomentum) {
-        multiplier *= 0.92; // Reduce for poor momentum
-      }
-    }
-
-    // Cap the multiplier between 0.8 and 1.2
-    multiplier = Math.max(0.8, Math.min(1.2, multiplier));
-
-    return multiplier;
+    if (!recentForm || (!isHomeTeam && !isAwayTeam)) return 1;
+    const prefix = isHomeTeam ? "home" : "away";
+    return analyzeRecentForm(recentForm[prefix + "FormSlots"] || recentForm[prefix + "Sequence"] || [], {
+      wins: recentForm[prefix + "Wins"] || 0,
+      draws: recentForm[prefix + "Draws"] || 0,
+      losses: recentForm[prefix + "Losses"] || 0,
+    }).multiplier;
   };
 
   const analyzeStraightWin = (
@@ -2901,6 +1915,7 @@ function App() {
     league,
     betData,
     recentFormData,
+    historicalMatches = buildHistoricalMatchHistory(bets).matches,
   ) => {
     // Check if this is an "Avoid" bet
     if (betData.recommendation && betData.recommendation.includes("Avoid")) {
@@ -2915,94 +1930,15 @@ function App() {
       };
     }
 
-    // Get historical data - prioritize home/away context
-    // For home team: get bets where they played at home
-    const homeTeamHomeBets = (bets || []).filter(
-      (b) =>
-        b.HOME_TEAM === homeTeam &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-        b.RESULT &&
-        b.RESULT.trim() !== "",
+    const { wins: homeWins, total: homeTotal } = getStraightWinHistory(
+      historicalMatches, homeTeam, country, league, "home",
     );
-
-    // For away team: get bets where they played away
-    const awayTeamAwayBets = (bets || []).filter(
-      (b) =>
-        b.AWAY_TEAM === awayTeam &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-        b.RESULT &&
-        b.RESULT.trim() !== "",
+    const { wins: awayWins, total: awayTotal } = getStraightWinHistory(
+      historicalMatches, awayTeam, country, league, "away",
     );
-
-    // Fallback: if no home/away specific data, use general team data
-    const homeTeamBetsRaw =
-      homeTeamHomeBets.length > 0
-        ? homeTeamHomeBets
-        : (bets || []).filter(
-            (b) =>
-              b.TEAM_INCLUDED === homeTeam &&
-              b.COUNTRY === country &&
-              b.LEAGUE === league &&
-              (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-              b.RESULT &&
-              b.RESULT.trim() !== "",
-          );
-
-    const awayTeamBetsRaw =
-      awayTeamAwayBets.length > 0
-        ? awayTeamAwayBets
-        : (bets || []).filter(
-            (b) =>
-              b.TEAM_INCLUDED === awayTeam &&
-              b.COUNTRY === country &&
-              b.LEAGUE === league &&
-              (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-              b.RESULT &&
-              b.RESULT.trim() !== "",
-          );
-
-    // Deduplicate by game (one row per DATE + HOME_TEAM + AWAY_TEAM) to avoid inflated counts
-    const deduplicateByGame = (betsList) => {
-      const byGame = new Map();
-      betsList.forEach((b) => {
-        const key = `${b.DATE || ""}_${b.HOME_TEAM || ""}_${b.AWAY_TEAM || ""}_${b.COUNTRY || ""}_${b.LEAGUE || ""}`;
-        if (!byGame.has(key)) byGame.set(key, b);
-      });
-      return Array.from(byGame.values());
-    };
-
-    const homeTeamBets = deduplicateByGame(homeTeamBetsRaw);
-    const awayTeamBets = deduplicateByGame(awayTeamBetsRaw);
-
-    // Infer actual match result from TEAM_INCLUDED + RESULT (not user's win rate)
-    const inferHomeTeamWon = (b) => {
-      const userWon = b.RESULT?.toLowerCase().includes("win");
-      const homeName = (b.HOME_TEAM || "").toLowerCase().trim();
-      const awayName = (b.AWAY_TEAM || "").toLowerCase().trim();
-      const teamBet = (b.TEAM_INCLUDED || "").toLowerCase().trim();
-      const userBetOnHome =
-        teamBet === homeName ||
-        homeName.includes(teamBet) ||
-        teamBet.includes(homeName);
-      const userBetOnAway =
-        teamBet === awayName ||
-        awayName.includes(teamBet) ||
-        teamBet.includes(awayName);
-      if (userBetOnHome && !userBetOnAway) return userWon;
-      if (userBetOnAway && !userBetOnHome) return !userWon;
-      return false;
-    };
-
-    const homeWins = homeTeamBets.filter((b) => inferHomeTeamWon(b)).length;
-    const homeTotal = homeTeamBets.length;
+    const homeSource = teamEvidence(historicalMatches,homeTeam,country,league,preferredTeamSample,"home").source;
+    const awaySource = teamEvidence(historicalMatches,awayTeam,country,league,preferredTeamSample,"away").source;
     const homeWinRate = homeTotal > 0 ? (homeWins / homeTotal) * 100 : 0;
-
-    const awayWins = awayTeamBets.filter((b) => !inferHomeTeamWon(b)).length;
-    const awayTotal = awayTeamBets.length;
     const awayWinRate = awayTotal > 0 ? (awayWins / awayTotal) * 100 : 0;
 
     // Calculate Wilson Scores for statistical confidence
@@ -3021,26 +1957,23 @@ function App() {
     const hasHomeData = homeTotal >= minSampleSize;
     const hasAwayData = awayTotal >= minSampleSize;
 
-    // If insufficient data for both teams, use league position as fallback when table strongly favors one team
+    const standings = assessStandings(betData);
     if (!hasHomeData && !hasAwayData) {
-      const homePosFallback = parseInt(betData.HOME_TEAM_POSITION_NUMBER || betData.HOME_TEAM_POSITION) || 99;
-      const awayPosFallback = parseInt(betData.AWAY_TEAM_POSITION_NUMBER || betData.AWAY_TEAM_POSITION) || 99;
-      const posDiff = Math.abs(homePosFallback - awayPosFallback);
-      if (posDiff >= 5 && homePosFallback < 99 && awayPosFallback < 99) {
-        const favoredTeam = homePosFallback < awayPosFallback ? homeTeam : awayTeam;
-        const favoredPos = Math.min(homePosFallback, awayPosFallback);
-        const underdogPos = Math.max(homePosFallback, awayPosFallback);
+      if (standings.strong) {
+        const favoredTeam = standings.favored === "home" ? homeTeam : awayTeam;
         return {
           bet: favoredTeam,
-          confidence: 45, // Low confidence - based on table only
+          evidenceSource: `Home: ${homeSource}; away: ${awaySource}`,
+          confidence: 45,
           winRate: 0,
-          wilsonWinRate: 45,
+          wilsonWinRate: 0,
           totalBets: homeTotal + awayTotal,
-          reasoning: `No historical data. League table favors ${favoredTeam} (pos ${favoredPos}) over opponent (pos ${underdogPos}).`,
+          reasoning: `Limited historical data. League table favors ${favoredTeam}. ${standings.reason}`,
         };
       }
       return {
         bet: "No clear winner",
+        evidenceSource: `Home: ${homeSource}; away: ${awaySource}`,
         confidence: 30, // Low confidence due to insufficient data (30% = old 3/10)
         winRate: Math.max(homeWinRate, awayWinRate),
         totalBets: homeTotal + awayTotal,
@@ -3053,34 +1986,22 @@ function App() {
     const wilsonDifference = Math.abs(homeWilsonRate - awayWilsonRate);
     const minDifference = 5; // Minimum 5% difference in Wilson Score
 
-    // League position sanity check: when recommending weaker team, require stronger historical evidence
-    // Lower position number = better (1st is best). homePos - awayPos >= 5 means home is 5+ spots worse
-    const homePos = parseInt(betData.HOME_TEAM_POSITION_NUMBER || betData.HOME_TEAM_POSITION) || 99;
-    const awayPos = parseInt(betData.AWAY_TEAM_POSITION_NUMBER || betData.AWAY_TEAM_POSITION) || 99;
-    const homeMuchWorse = homePos - awayPos >= 5; // Home 5+ positions worse than away
-    const awayMuchWorse = awayPos - homePos >= 5; // Away 5+ positions worse than home
+    const homeMuchWorse = standings.favored === "away";
+    const awayMuchWorse = standings.favored === "home";
     const minDifferenceWhenWeaker = 15; // Require 15% Wilson gap when recommending the weaker team by table
     const minGamesToOverrideTable = 8; // Need 8+ historical wins to override strong league position signal
 
-    // Get opponent data for strength analysis
-    const homeOpponentPosition =
-      betData.AWAY_TEAM_POSITION_NUMBER || betData.AWAY_TEAM_POSITION;
-    const awayOpponentPosition =
-      betData.HOME_TEAM_POSITION_NUMBER || betData.HOME_TEAM_POSITION;
-    const homeOpponentForm = recentFormData
-      ? {
-          wins: recentFormData.awayWins || 0,
-          draws: recentFormData.awayDraws || 0,
-          losses: recentFormData.awayLosses || 0,
-        }
-      : null;
-    const awayOpponentForm = recentFormData
-      ? {
-          wins: recentFormData.homeWins || 0,
-          draws: recentFormData.homeDraws || 0,
-          losses: recentFormData.homeLosses || 0,
-        }
-      : null;
+    const opponentFor = side => {
+      const prefix = side === "home" ? "home" : "away";
+      return assessOpponentStrength(betData, side, {
+        wins: recentFormData?.[prefix + "Wins"] || 0,
+        draws: recentFormData?.[prefix + "Draws"] || 0,
+        losses: recentFormData?.[prefix + "Losses"] || 0,
+        sequence: recentFormData?.[prefix + "FormSlots"] || recentFormData?.[prefix + "Sequence"] || [],
+      });
+    };
+    const homeOpponent = opponentFor("away");
+    const awayOpponent = opponentFor("home");
 
     // Determine recommendation based on Wilson Score
     // League position override: don't recommend bottom team over top team unless we have strong evidence
@@ -3095,38 +2016,20 @@ function App() {
 
     if (wouldRecommendHome && !homeBlockedByPosition) {
       // Wilson rate is already a percentage (0-100%), use it directly
-      let confidence = Math.min(homeWilsonRate, 100);
-      // Apply recent form impact for home team
-      const homeFormImpact = calculateRecentFormImpact(
-        recentFormData,
-        true,
-        false,
-      );
-      confidence = Math.min(confidence * homeFormImpact, 100);
-
-      // Apply opponent strength impact (away team is opponent)
-      const opponentStrengthImpact = calculateOpponentStrengthImpact(
-        homeOpponentPosition,
-        homeOpponentForm,
-      );
-      confidence = Math.min(confidence * opponentStrengthImpact, 100);
-
-      const formNote =
-        homeFormImpact !== 1.0
-          ? ` (Recent form: ${homeFormImpact > 1.0 ? "+" : ""}${((homeFormImpact - 1) * 100).toFixed(0)}%)`
-          : "";
-      const opponentNote = getOpponentStatusDescription(
-        homeOpponentPosition,
-        homeOpponentForm,
-      );
+      const historical = opponentHistorySupport(historicalMatches,homeTeam,awayTeam,country,league,"home","SW",0.75*homeWilsonRate+0.25*homeWinRate,calculateWilsonScore);
+      const context = contextualScore(historical.score,betData,recentFormData,"home","SW",standings,homeTotal);
+      const confidence = context.score;
+      const formNote = context.note;
+      const opponentNote = historical.note;
 
       return {
         bet: homeTeam,
+        evidenceSource: homeSource,
         confidence: confidence,
         winRate: homeWinRate,
         wilsonWinRate: homeWilsonRate,
         totalBets: homeTotal,
-        reasoning: `${homeTeam} has ${homeWinRate.toFixed(1)}% win rate (${homeWilsonRate.toFixed(1)}% Wilson) based on ${homeTotal} games${homeTeamHomeBets.length > 0 ? " at home" : ""}. ${awayTeam} has ${awayWinRate.toFixed(1)}% (${awayWilsonRate.toFixed(1)}% Wilson) based on ${awayTotal} games${awayTeamAwayBets.length > 0 ? " away" : ""}.${formNote}${opponentNote}`,
+        reasoning: `${homeTeam} has ${homeWinRate.toFixed(1)}% win rate (${homeWilsonRate.toFixed(1)}% Wilson) based on ${homeTotal} games. ${awayTeam} has ${awayWinRate.toFixed(1)}% (${awayWilsonRate.toFixed(1)}% Wilson) based on ${awayTotal} games.${formNote}${opponentNote}`,
       };
     }
     // When home blocked by league position, prefer away if we have data (table favors them)
@@ -3139,88 +2042,40 @@ function App() {
       awayTotal < minGamesToOverrideTable &&
       (hasHomeData ? awayWilsonRate <= homeWilsonRate + minDifferenceWhenWeaker : true);
 
-    if (homeBlockedByPosition && hasAwayData) {
-      // League table strongly favors away; recommend away despite possibly lower historical Wilson
-      let confidence = Math.min(awayWilsonRate, 100);
-      const awayFormImpact = calculateRecentFormImpact(
-        recentFormData,
-        false,
-        true,
-      );
-      confidence = Math.min(confidence * awayFormImpact, 100);
-      const opponentStrengthImpact = calculateOpponentStrengthImpact(
-        awayOpponentPosition,
-        awayOpponentForm,
-      );
-      confidence = Math.min(confidence * opponentStrengthImpact, 100);
-      const formNote =
-        awayFormImpact !== 1.0
-          ? ` (Recent form: ${awayFormImpact > 1.0 ? "+" : ""}${((awayFormImpact - 1) * 100).toFixed(0)}%)`
-          : "";
-      const opponentNote = getOpponentStatusDescription(
-        awayOpponentPosition,
-        awayOpponentForm,
-      );
-      return {
-        bet: awayTeam,
-        confidence: Math.max(confidence, 45), // At least 45% when table strongly favors
-        winRate: awayWinRate,
-        wilsonWinRate: awayWilsonRate,
-        totalBets: awayTotal,
-        reasoning: `${awayTeam} favored by league table (${awayPos} vs ${homePos}) despite limited historical data. ${awayTeam} ${awayWinRate.toFixed(1)}% (${awayTotal} games) vs ${homeTeam} ${homeWinRate.toFixed(1)}% (${homeTotal} games).${formNote}${opponentNote}`,
-      };
-    }
-    if (homeBlockedByPosition && !hasAwayData) {
+    if (homeBlockedByPosition || awayBlockedByPosition) {
       return {
         bet: "No clear winner",
+        evidenceSource: `Home: ${homeSource}; away: ${awaySource}`,
         confidence: 35,
         winRate: Math.max(homeWinRate, awayWinRate),
         wilsonWinRate: (homeWilsonRate + awayWilsonRate) / 2,
         totalBets: homeTotal + awayTotal,
-        reasoning: `Insufficient data to override league table: ${awayTeam} (pos ${awayPos}) favored over ${homeTeam} (pos ${homePos}) but no historical data for ${awayTeam}.`,
+        reasoning: `Historical evidence is insufficient to override the league table. ${standings.reason}`,
       };
     }
 
     if (wouldRecommendAway && !awayBlockedByPosition) {
       // Wilson rate is already a percentage (0-100%), use it directly
-      let confidence = Math.min(awayWilsonRate, 100);
-      // Apply recent form impact for away team
-      const awayFormImpact = calculateRecentFormImpact(
-        recentFormData,
-        false,
-        true,
-      );
-      confidence = Math.min(confidence * awayFormImpact, 100);
-
-      // Apply opponent strength impact (home team is opponent)
-      const opponentStrengthImpact = calculateOpponentStrengthImpact(
-        awayOpponentPosition,
-        awayOpponentForm,
-      );
-      confidence = Math.min(confidence * opponentStrengthImpact, 100);
-
-      const formNote =
-        awayFormImpact !== 1.0
-          ? ` (Recent form: ${awayFormImpact > 1.0 ? "+" : ""}${((awayFormImpact - 1) * 100).toFixed(0)}%)`
-          : "";
-      const opponentNote = getOpponentStatusDescription(
-        awayOpponentPosition,
-        awayOpponentForm,
-      );
+      const historical = opponentHistorySupport(historicalMatches,awayTeam,homeTeam,country,league,"away","SW",0.75*awayWilsonRate+0.25*awayWinRate,calculateWilsonScore);
+      const context = contextualScore(historical.score,betData,recentFormData,"away","SW",standings,awayTotal);
+      const confidence = context.score;
+      const formNote = context.note;
+      const opponentNote = historical.note;
 
       return {
         bet: awayTeam,
+        evidenceSource: awaySource,
         confidence: confidence,
         winRate: awayWinRate,
         wilsonWinRate: awayWilsonRate,
         totalBets: awayTotal,
-        reasoning: `${awayTeam} has ${awayWinRate.toFixed(1)}% win rate (${awayWilsonRate.toFixed(1)}% Wilson) based on ${awayTotal} games${awayTeamAwayBets.length > 0 ? " away" : ""}. ${homeTeam} has ${homeWinRate.toFixed(1)}% (${homeWilsonRate.toFixed(1)}% Wilson) based on ${homeTotal} games${homeTeamHomeBets.length > 0 ? " at home" : ""}.${formNote}${opponentNote}`,
+        reasoning: `${awayTeam} has ${awayWinRate.toFixed(1)}% win rate (${awayWilsonRate.toFixed(1)}% Wilson) based on ${awayTotal} games. ${homeTeam} has ${homeWinRate.toFixed(1)}% (${homeWilsonRate.toFixed(1)}% Wilson) based on ${homeTotal} games.${formNote}${opponentNote}`,
       };
     } else {
       // Teams have similar Wilson Scores - compare recent form and opponent strength
       const avgWilsonRate = (homeWilsonRate + awayWilsonRate) / 2;
       // Wilson rate is already a percentage (0-100%), use it directly
-      let confidence = Math.min(avgWilsonRate, 100);
+      let confidence = Math.min(0.75*avgWilsonRate+0.25*(homeWinRate+awayWinRate)/2, 100);
 
       // Apply form impact to the stronger team based on recent form
       const homeFormImpact = calculateRecentFormImpact(
@@ -3242,14 +2097,8 @@ function App() {
       }
 
       // Consider opponent strength - if one team has a significantly weaker opponent, boost confidence slightly
-      const homeOpponentStrength = calculateOpponentStrengthImpact(
-        homeOpponentPosition,
-        homeOpponentForm,
-      );
-      const awayOpponentStrength = calculateOpponentStrengthImpact(
-        awayOpponentPosition,
-        awayOpponentForm,
-      );
+      const homeOpponentStrength = homeOpponent.multiplier;
+      const awayOpponentStrength = awayOpponent.multiplier;
 
       // If there's a clear opponent strength difference, adjust confidence
       if (Math.abs(homeOpponentStrength - awayOpponentStrength) > 0.05) {
@@ -3262,10 +2111,11 @@ function App() {
         }
       }
 
-      const opponentNote = ` Opponent analysis: ${homeTeam} faces ${getOpponentStatusDescription(homeOpponentPosition, homeOpponentForm).replace(" (Opponent: ", "").replace(")", "") || "moderate opposition"}; ${awayTeam} faces ${getOpponentStatusDescription(awayOpponentPosition, awayOpponentForm).replace(" (Opponent: ", "").replace(")", "") || "moderate opposition"}.`;
+      const opponentNote = ` Opponent analysis: ${homeTeam} faces ${homeOpponent.description.replace(" (Opponent: ", "").replace(")", "") || "moderate opposition"}; ${awayTeam} faces ${awayOpponent.description.replace(" (Opponent: ", "").replace(")", "") || "moderate opposition"}.`;
 
       return {
         bet: "No clear winner",
+        evidenceSource: `Home: ${homeSource}; away: ${awaySource}`,
         confidence: Math.max(confidence, 30), // At least 30% if we have some data
         winRate: Math.max(homeWinRate, awayWinRate),
         wilsonWinRate: avgWilsonRate,
@@ -3275,18 +2125,7 @@ function App() {
     }
   };
 
-  // Helper function to identify draws from scores
-  const isDraw = (bet) => {
-    const homeScore = parseInt(bet.HOME_SCORE);
-    const awayScore = parseInt(bet.AWAY_SCORE);
-    return (
-      homeScore !== null &&
-      awayScore !== null &&
-      !isNaN(homeScore) &&
-      !isNaN(awayScore) &&
-      homeScore === awayScore
-    );
-  };
+
 
   const analyzeDoubleChance = (
     homeTeam,
@@ -3295,6 +2134,7 @@ function App() {
     league,
     betData,
     recentFormData,
+    historicalMatches = buildHistoricalMatchHistory(bets).matches,
   ) => {
     // Check if this is an "Avoid" bet
     if (betData.recommendation && betData.recommendation.includes("Avoid")) {
@@ -3309,406 +2149,31 @@ function App() {
       };
     }
 
-    // First, get the Straight Win analysis to understand which team is stronger
-    const straightWinAnalysis = analyzeStraightWin(
-      homeTeam,
-      awayTeam,
-      country,
-      league,
-      betData,
-      recentFormData,
-    );
-
-    // Get all games involving these teams (not just head-to-head)
-    const homeTeamGames = (bets || []).filter(
-      (b) =>
-        (b.HOME_TEAM === homeTeam || b.AWAY_TEAM === homeTeam) &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        !isNaN(parseInt(b.HOME_SCORE)) &&
-        !isNaN(parseInt(b.AWAY_SCORE)),
-    );
-
-    const awayTeamGames = (bets || []).filter(
-      (b) =>
-        (b.HOME_TEAM === awayTeam || b.AWAY_TEAM === awayTeam) &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        !isNaN(parseInt(b.HOME_SCORE)) &&
-        !isNaN(parseInt(b.AWAY_SCORE)),
-    );
-
-    // Create a deduplicated set of all games (to avoid double-counting head-to-head matches)
-    const allGamesMap = new Map();
-    [...homeTeamGames, ...awayTeamGames].forEach((game) => {
-      const key = `${game.DATE}_${game.HOME_TEAM}_${game.AWAY_TEAM}`;
-      if (!allGamesMap.has(key)) {
-        allGamesMap.set(key, game);
-      }
-    });
-    const allGames = Array.from(allGamesMap.values());
-
-    // Calculate draw rate from all games involving these teams
-    const draws = allGames.filter((b) => isDraw(b)).length;
-    const totalGames = allGames.length;
-    const drawRate = totalGames > 0 ? (draws / totalGames) * 100 : 0;
-
-    // Calculate league-wide draw rate as fallback
-    const leagueGames = (bets || []).filter(
-      (b) =>
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        !isNaN(parseInt(b.HOME_SCORE)) &&
-        !isNaN(parseInt(b.AWAY_SCORE)),
-    );
-
-    // Deduplicate league games
-    const leagueGamesMap = new Map();
-    leagueGames.forEach((game) => {
-      const key = `${game.DATE}_${game.HOME_TEAM}_${game.AWAY_TEAM}`;
-      if (!leagueGamesMap.has(key)) {
-        leagueGamesMap.set(key, game);
-      }
-    });
-    const uniqueLeagueGames = Array.from(leagueGamesMap.values());
-    const leagueDraws = uniqueLeagueGames.filter((b) => isDraw(b)).length;
-    const leagueDrawRate =
-      uniqueLeagueGames.length > 0
-        ? (leagueDraws / uniqueLeagueGames.length) * 100
-        : 0;
-
-    // Use team-specific draw rate if we have enough data (at least 7 games), otherwise use league-wide
-    const minSampleSize = 7;
-    const effectiveDrawRate =
-      totalGames >= minSampleSize ? drawRate : leagueDrawRate;
-
-    // Try to get actual Double Chance bet history for these teams
-    const homeTeamDoubleChanceBets = (bets || []).filter(
-      (b) =>
-        b.TEAM_INCLUDED === homeTeam &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.BET_TYPE &&
-        b.BET_TYPE.toLowerCase().includes("double chance") &&
-        b.RESULT &&
-        b.RESULT.trim() !== "",
-    );
-
-    const awayTeamDoubleChanceBets = (bets || []).filter(
-      (b) =>
-        b.TEAM_INCLUDED === awayTeam &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.BET_TYPE &&
-        b.BET_TYPE.toLowerCase().includes("double chance") &&
-        b.RESULT &&
-        b.RESULT.trim() !== "",
-    );
-
-    // Calculate Double Chance win rates from actual bet history
-    const homeDoubleChanceWins = homeTeamDoubleChanceBets.filter((b) =>
-      b.RESULT.toLowerCase().includes("win"),
-    ).length;
-    const homeDoubleChanceTotal = homeTeamDoubleChanceBets.length;
-    const homeDoubleChanceWinRate =
-      homeDoubleChanceTotal > 0
-        ? (homeDoubleChanceWins / homeDoubleChanceTotal) * 100
-        : 0;
-    const homeDoubleChanceWilsonScore =
-      homeDoubleChanceTotal > 0
-        ? calculateWilsonScore(homeDoubleChanceWins, homeDoubleChanceTotal)
-        : 0;
-    const homeDoubleChanceWilsonRate = homeDoubleChanceWilsonScore * 100;
-
-    const awayDoubleChanceWins = awayTeamDoubleChanceBets.filter((b) =>
-      b.RESULT.toLowerCase().includes("win"),
-    ).length;
-    const awayDoubleChanceTotal = awayTeamDoubleChanceBets.length;
-    const awayDoubleChanceWinRate =
-      awayDoubleChanceTotal > 0
-        ? (awayDoubleChanceWins / awayDoubleChanceTotal) * 100
-        : 0;
-    const awayDoubleChanceWilsonScore =
-      awayDoubleChanceTotal > 0
-        ? calculateWilsonScore(awayDoubleChanceWins, awayDoubleChanceTotal)
-        : 0;
-    const awayDoubleChanceWilsonRate = awayDoubleChanceWilsonScore * 100;
-
-    // Determine which team to recommend for Double Chance.
-    // Clear Straight Win → inherit that side.
-    // Muddy Straight Win → pick DC side independently (unbeaten form / table / price / DC history).
-    const SW_CLEAR_MIN_CONF = 65;
-    const SW_CLEAR_MIN_WILSON = 55;
-    const swBet = straightWinAnalysis.bet;
-    const swPicksHome = swBet === homeTeam;
-    const swPicksAway = swBet === awayTeam;
-    const swConfidence = Number(straightWinAnalysis.confidence) || 0;
-    const swWilson = Number(straightWinAnalysis.wilsonWinRate) || 0;
-    const straightWinClear =
-      (swPicksHome || swPicksAway) &&
-      swConfidence >= SW_CLEAR_MIN_CONF &&
-      swWilson >= SW_CLEAR_MIN_WILSON;
-
-    const homeFormWins = recentFormData?.homeWins || 0;
-    const homeFormDraws = recentFormData?.homeDraws || 0;
-    const homeFormLosses = recentFormData?.homeLosses || 0;
-    const awayFormWins = recentFormData?.awayWins || 0;
-    const awayFormDraws = recentFormData?.awayDraws || 0;
-    const awayFormLosses = recentFormData?.awayLosses || 0;
-    const homeFormGames = homeFormWins + homeFormDraws + homeFormLosses;
-    const awayFormGames = awayFormWins + awayFormDraws + awayFormLosses;
-    const homeUnbeatenRate =
-      homeFormGames > 0 ? (homeFormWins + homeFormDraws) / homeFormGames : 0;
-    const awayUnbeatenRate =
-      awayFormGames > 0 ? (awayFormWins + awayFormDraws) / awayFormGames : 0;
-
-    const homePosNum =
-      parseInt(
-        betData.HOME_TEAM_POSITION_NUMBER || betData.HOME_TEAM_POSITION,
-        10,
-      ) || 99;
-    const awayPosNum =
-      parseInt(
-        betData.AWAY_TEAM_POSITION_NUMBER || betData.AWAY_TEAM_POSITION,
-        10,
-      ) || 99;
-    const homeOddsNum = parseFloat(betData.ODDS1) || 99;
-    const awayOddsNum = parseFloat(betData.ODDS2) || 99;
-
-    const getTeamWinStats = (team) => {
-      const teamWinBets = (bets || []).filter(
-        (b) =>
-          b.TEAM_INCLUDED === team &&
-          b.COUNTRY === country &&
-          b.LEAGUE === league &&
-          (b.BET_TYPE === "Win" || !b.BET_TYPE || b.BET_TYPE === "") &&
-          b.RESULT &&
-          b.RESULT.trim() !== "",
-      );
-      const wins = teamWinBets.filter((b) =>
-        b.RESULT.toLowerCase().includes("win"),
-      ).length;
-      const total = teamWinBets.length;
-      const winRate = total > 0 ? (wins / total) * 100 : 0;
-      const wilsonRate =
-        total > 0 ? calculateWilsonScore(wins, total) * 100 : 0;
-      return { winRate, wilsonRate, total };
+    const assessment = evaluateDoubleChance(historicalMatches, {
+      ...betData, HOME_TEAM: homeTeam, AWAY_TEAM: awayTeam, COUNTRY: country, LEAGUE: league,
+    }, recentFormData, calculateWilsonScore);
+    const selected = assessment.selected;
+    const alternatives = assessment.candidates;
+    const comparison = alternatives.map(c => `${c.team}: ${c.unbeaten}/${c.total} unbeaten, Wilson ${c.base.toFixed(1)}%, score ${c.confidence.toFixed(1)}%`).join("; ");
+    if (!selected) return {
+      bet: "No clear winner",
+      confidence: 0,
+      successRate: 0,
+      wilsonWinRate: 0,
+      totalBets: 0,
+      alternatives,
+      reasoning: `Insufficient or closely matched Double Chance evidence. ${comparison}`,
     };
-
-    const applySideStats = (team) => {
-      const isHome = team === homeTeam;
-      const winStats =
-        straightWinClear && straightWinAnalysis.bet === team
-          ? {
-              winRate: straightWinAnalysis.winRate || 0,
-              wilsonRate: straightWinAnalysis.wilsonWinRate || 0,
-            }
-          : getTeamWinStats(team);
-      return {
-        recommendedTeam: team,
-        teamWinRate: winStats.winRate,
-        teamWilsonRate: winStats.wilsonRate,
-        teamDoubleChanceWinRate: isHome
-          ? homeDoubleChanceWinRate
-          : awayDoubleChanceWinRate,
-        teamDoubleChanceWilsonRate: isHome
-          ? homeDoubleChanceWilsonRate
-          : awayDoubleChanceWilsonRate,
-        teamDoubleChanceTotal: isHome
-          ? homeDoubleChanceTotal
-          : awayDoubleChanceTotal,
-      };
-    };
-
-    const pickDcSideIndependently = () => {
-      // Prefer real DC history when both sides have enough settled DC legs
-      if (homeDoubleChanceTotal >= 3 && awayDoubleChanceTotal >= 3) {
-        const dcGap = Math.abs(
-          homeDoubleChanceWilsonRate - awayDoubleChanceWilsonRate,
-        );
-        if (dcGap >= 3) {
-          return homeDoubleChanceWilsonRate >= awayDoubleChanceWilsonRate
-            ? homeTeam
-            : awayTeam;
-        }
-      }
-
-      // Score: recent unbeaten (W+D) primary; table + shorter price as tie-breaks
-      let homeScore = homeUnbeatenRate * 100;
-      let awayScore = awayUnbeatenRate * 100;
-      if (homePosNum < awayPosNum) homeScore += 5;
-      else if (awayPosNum < homePosNum) awayScore += 5;
-      if (homeOddsNum < awayOddsNum) homeScore += 3;
-      else if (awayOddsNum < homeOddsNum) awayScore += 3;
-
-      // If DC history exists but was close, nudge with it
-      if (homeDoubleChanceTotal >= 3 && awayDoubleChanceTotal >= 3) {
-        if (homeDoubleChanceWilsonRate > awayDoubleChanceWilsonRate) {
-          homeScore += 2;
-        } else if (awayDoubleChanceWilsonRate > homeDoubleChanceWilsonRate) {
-          awayScore += 2;
-        }
-      }
-
-      return homeScore >= awayScore ? homeTeam : awayTeam;
-    };
-
-    let recommendedTeam;
-    let teamWinRate;
-    let teamWilsonRate;
-    let teamDoubleChanceWinRate;
-    let teamDoubleChanceWilsonRate;
-    let teamDoubleChanceTotal;
-    let dcSideNote = "";
-
-    if (straightWinClear) {
-      const side = applySideStats(swPicksHome ? homeTeam : awayTeam);
-      recommendedTeam = side.recommendedTeam;
-      teamWinRate = side.teamWinRate;
-      teamWilsonRate = side.teamWilsonRate;
-      teamDoubleChanceWinRate = side.teamDoubleChanceWinRate;
-      teamDoubleChanceWilsonRate = side.teamDoubleChanceWilsonRate;
-      teamDoubleChanceTotal = side.teamDoubleChanceTotal;
-    } else {
-      const independentTeam = pickDcSideIndependently();
-      const side = applySideStats(independentTeam);
-      recommendedTeam = side.recommendedTeam;
-      teamWinRate = side.teamWinRate;
-      teamWilsonRate = side.teamWilsonRate;
-      teamDoubleChanceWinRate = side.teamDoubleChanceWinRate;
-      teamDoubleChanceWilsonRate = side.teamDoubleChanceWilsonRate;
-      teamDoubleChanceTotal = side.teamDoubleChanceTotal;
-      dcSideNote =
-        swPicksHome || swPicksAway
-          ? ` DC side from form/table (Straight Win unclear at ${swConfidence.toFixed(0)}% conf).`
-          : ` DC side from form/table (no clear Straight Win).`;
-    }
-
-    // Calculate Double Chance confidence.
-    // Prefer real DC bet history; win+draw is a discounted estimate only.
-    // Tiers:
-    // - >= 8 DC bets: full DC Wilson
-    // - 5–7: DC Wilson (slight sample caution)
-    // - 3–4: DC Wilson × 0.85
-    // - < 3: estimated from win Wilson + partial draw rate, capped & discounted
-    let doubleChanceConfidence;
-    let reasoning;
-    let dcConfidenceSource = "estimate";
-
-    if (teamDoubleChanceTotal >= 8) {
-      doubleChanceConfidence = Math.min(teamDoubleChanceWilsonRate, 100);
-      dcConfidenceSource = "dc_history";
-      reasoning = `${recommendedTeam} has ${teamDoubleChanceWinRate.toFixed(1)}% Double Chance win rate (${teamDoubleChanceWilsonRate.toFixed(1)}% Wilson) based on ${teamDoubleChanceTotal} actual Double Chance bets.`;
-    } else if (teamDoubleChanceTotal >= 5) {
-      doubleChanceConfidence = Math.min(teamDoubleChanceWilsonRate * 0.97, 100);
-      dcConfidenceSource = "dc_history";
-      reasoning = `${recommendedTeam} has ${teamDoubleChanceWinRate.toFixed(1)}% Double Chance win rate (${teamDoubleChanceWilsonRate.toFixed(1)}% Wilson) based on ${teamDoubleChanceTotal} Double Chance bets.`;
-    } else if (teamDoubleChanceTotal >= 3) {
-      doubleChanceConfidence = Math.min(teamDoubleChanceWilsonRate * 0.85, 100);
-      dcConfidenceSource = "dc_history_small";
-      reasoning = `${recommendedTeam} has ${teamDoubleChanceWinRate.toFixed(1)}% Double Chance win rate (${teamDoubleChanceWilsonRate.toFixed(1)}% Wilson) based on ${teamDoubleChanceTotal} Double Chance bets (small sample).`;
-    } else {
-      // Estimate only: win Wilson + half draw rate (samples overlap; full add overstates).
-      // Hard-cap and discount so this cannot outrank solid real DC history elsewhere.
-      const drawRateSource =
-        totalGames >= minSampleSize
-          ? `team-specific (${drawRate.toFixed(1)}% from ${totalGames} games)`
-          : `league-wide (${leagueDrawRate.toFixed(1)}% from ${uniqueLeagueGames.length} league games)`;
-      const rawEstimate = teamWilsonRate + effectiveDrawRate * 0.5;
-      const doubleChanceRate = Math.min(rawEstimate, 85) * 0.9;
-      doubleChanceConfidence = Math.min(doubleChanceRate, 85);
-      dcConfidenceSource = "estimate";
-      reasoning = `${recommendedTeam} estimated Double Chance from ${teamWinRate.toFixed(1)}% win rate (${teamWilsonRate.toFixed(1)}% Wilson) + half of ${effectiveDrawRate.toFixed(1)}% draw rate (${drawRateSource}). Estimate: ${doubleChanceConfidence.toFixed(1)}% (no DC history).`;
-    }
-
-    // Floor to SW only when we lack solid DC history — real DC record should speak for itself.
-    if (
-      straightWinAnalysis.bet === recommendedTeam &&
-      dcConfidenceSource !== "dc_history"
-    ) {
-      doubleChanceConfidence = Math.max(
-        doubleChanceConfidence,
-        straightWinAnalysis.confidence,
-      );
-    }
-
-    // Apply recent form impact
-    const isHomeTeam = recommendedTeam === homeTeam;
-    const isAwayTeam = recommendedTeam === awayTeam;
-    const formImpact = calculateRecentFormImpact(
-      recentFormData,
-      isHomeTeam,
-      isAwayTeam,
-    );
-    doubleChanceConfidence = Math.min(doubleChanceConfidence * formImpact, 100);
-
-    // Apply opponent strength impact
-    const opponentPosition = isHomeTeam
-      ? betData.AWAY_TEAM_POSITION_NUMBER || betData.AWAY_TEAM_POSITION
-      : betData.HOME_TEAM_POSITION_NUMBER || betData.HOME_TEAM_POSITION;
-    const opponentForm = isHomeTeam
-      ? recentFormData
-        ? {
-            wins: recentFormData.awayWins || 0,
-            draws: recentFormData.awayDraws || 0,
-            losses: recentFormData.awayLosses || 0,
-          }
-        : null
-      : recentFormData
-        ? {
-            wins: recentFormData.homeWins || 0,
-            draws: recentFormData.homeDraws || 0,
-            losses: recentFormData.homeLosses || 0,
-          }
-        : null;
-    const opponentStrengthImpact = calculateOpponentStrengthImpact(
-      opponentPosition,
-      opponentForm,
-    );
-    doubleChanceConfidence = Math.min(
-      doubleChanceConfidence * opponentStrengthImpact,
-      100,
-    );
-
-    // Add form note to reasoning if applicable
-    if (formImpact !== 1.0) {
-      const formNote = ` Recent form: ${formImpact > 1.0 ? "+" : ""}${((formImpact - 1) * 100).toFixed(0)}%`;
-      reasoning += formNote;
-    }
-
-    // Add opponent status note
-    const opponentNote = getOpponentStatusDescription(
-      opponentPosition,
-      opponentForm,
-    );
-    if (opponentNote) {
-      reasoning += opponentNote;
-    }
-    if (dcSideNote) {
-      reasoning += dcSideNote;
-    }
-
     return {
-      bet: `${recommendedTeam} or Draw`,
-      confidence: Math.min(doubleChanceConfidence, 100),
-      successRate: doubleChanceConfidence,
-      totalBets:
-        teamDoubleChanceTotal >= 3
-          ? teamDoubleChanceTotal
-          : totalGames || teamDoubleChanceTotal || 0,
-      reasoning: reasoning,
-      dcConfidenceSource,
-      // Ranking: prefer real DC Wilson when available; else the discounted estimate
-      wilsonWinRate:
-        teamDoubleChanceTotal >= 3
-          ? teamDoubleChanceWilsonRate
-          : doubleChanceConfidence,
+      bet: `${selected.team} or Draw`,
+      confidence: selected.confidence,
+      successRate: selected.rate,
+      wilsonWinRate: selected.base,
+      totalBets: selected.total,
+      dcConfidenceSource: "dc_history",
+      evidenceSource: selected.evidenceSource,
+      alternatives,
+      reasoning: `${comparison}. Selected ${selected.side === "home" ? "1X" : "X2"} using ${selected.venueSpecific ? "venue-specific" : "all-venue fallback"} history. ${assessment.standings}.${selected.reason}`,
     };
   };
 
@@ -3720,6 +2185,8 @@ function App() {
     country,
     league,
     betData,
+    recentFormData,
+    historicalMatches = buildHistoricalMatchHistory(bets).matches,
   ) => {
     if (betData.recommendation && betData.recommendation.includes("Avoid")) {
       return {
@@ -3733,110 +2200,22 @@ function App() {
       };
     }
 
-    // Get all games involving these teams (same logic as analyzeDoubleChance)
-    const homeTeamGames = (bets || []).filter(
-      (b) =>
-        (b.HOME_TEAM === homeTeam || b.AWAY_TEAM === homeTeam) &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        !isNaN(parseInt(b.HOME_SCORE)) &&
-        !isNaN(parseInt(b.AWAY_SCORE)),
-    );
-    const awayTeamGames = (bets || []).filter(
-      (b) =>
-        (b.HOME_TEAM === awayTeam || b.AWAY_TEAM === awayTeam) &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        !isNaN(parseInt(b.HOME_SCORE)) &&
-        !isNaN(parseInt(b.AWAY_SCORE)),
-    );
-
-    const allGamesMap = new Map();
-    [...homeTeamGames, ...awayTeamGames].forEach((game) => {
-      const key = `${game.DATE}_${game.HOME_TEAM}_${game.AWAY_TEAM}`;
-      if (!allGamesMap.has(key)) allGamesMap.set(key, game);
-    });
-    const allGames = Array.from(allGamesMap.values());
-
-    const draws = allGames.filter((b) => isDraw(b)).length;
-    const totalGames = allGames.length;
-    const drawRate = totalGames > 0 ? (draws / totalGames) * 100 : 0;
-
-    // League-wide fallback
-    const leagueGames = (bets || []).filter(
-      (b) =>
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        !isNaN(parseInt(b.HOME_SCORE)) &&
-        !isNaN(parseInt(b.AWAY_SCORE)),
-    );
-    const leagueGamesMap = new Map();
-    leagueGames.forEach((game) => {
-      const key = `${game.DATE}_${game.HOME_TEAM}_${game.AWAY_TEAM}`;
-      if (!leagueGamesMap.has(key)) leagueGamesMap.set(key, game);
-    });
-    const uniqueLeagueGames = Array.from(leagueGamesMap.values());
-    const leagueDraws = uniqueLeagueGames.filter((b) => isDraw(b)).length;
-    const leagueDrawRate =
-      uniqueLeagueGames.length > 0
-        ? (leagueDraws / uniqueLeagueGames.length) * 100
-        : 0;
-
-    const minSampleSize = 7;
-    const effectiveDrawRate =
-      totalGames >= minSampleSize ? drawRate : leagueDrawRate;
-
-    // Need sufficient data (scores) to estimate draw rate
-    if (totalGames < minSampleSize && uniqueLeagueGames.length < minSampleSize) {
-      return {
-        bet: "AVOID",
-        confidence: 30,
-        successRate: 0,
-        totalBets: 0,
-        reasoning: "Insufficient score data to estimate draw rate for Double Chance 12.",
-      };
-    }
-
-    // DC 12 wins when either team wins; loses on draw. Recommend when draw rate is low.
-    const DRAW_RATE_THRESHOLD = 20; // Recommend 12 when draw rate < 20%
-    const winWinProbability = 100 - effectiveDrawRate;
-
-    if (effectiveDrawRate >= DRAW_RATE_THRESHOLD) {
-      return {
-        bet: "AVOID",
-        confidence: 30,
-        successRate: 0,
-        totalBets: totalGames || uniqueLeagueGames.length,
-        reasoning: `Draw rate ${effectiveDrawRate.toFixed(1)}% is too high for Double Chance 12 (Home/Away). 12 loses on draws.`,
-        wilsonWinRate: winWinProbability,
-      };
-    }
-
-    const drawRateSource =
-      totalGames >= minSampleSize
-        ? `team-specific (${drawRate.toFixed(1)}% from ${totalGames} games)`
-        : `league-wide (${leagueDrawRate.toFixed(1)}% from ${uniqueLeagueGames.length} league games)`;
-
-    const confidence = Math.min(
-      Math.max(winWinProbability * 0.9, 50),
-      95,
-    );
-
+    const a = evaluateDoubleChance12(historicalMatches, {
+      ...betData, HOME_TEAM: homeTeam, AWAY_TEAM: awayTeam, COUNTRY: country, LEAGUE: league,
+    }, recentFormData, calculateWilsonScore);
+    const pct = v => v === null ? "unavailable" : (100*v).toFixed(1)+"%";
     return {
-      bet: "Home or Away",
-      confidence,
-      successRate: confidence,
-      totalBets: totalGames || uniqueLeagueGames.length,
-      reasoning: `Low draw rate (${effectiveDrawRate.toFixed(1)}% ${drawRateSource}). Double Chance 12 (Home/Away) wins when either team wins – ${winWinProbability.toFixed(1)}% of games.`,
-      wilsonWinRate: winWinProbability,
+      bet: a.eligible ? "Home or Away" : "AVOID",
+      confidence: a.confidence,
+      successRate: a.sample.rate === null ? 0 : 100*(1-a.sample.rate),
+      wilsonWinRate: a.base,
+      totalBets: a.sample.total,
+      dc12Evidence: a,
+      reasoning: `${a.reason}. Draw rate ${pct(a.sample.rate)} from ${a.sample.total} ${a.source}; home ${pct(a.homeStats.rate)}, away ${pct(a.awayStats.rate)}, venue ${pct(a.venueStats.rate)}, recent ${pct(a.recentRate)}, odds-implied ${pct(a.impliedDraw)}. Standings (context only): ${a.standings}.`,
     };
   };
+
+
 
   const analyzeOverUnder = (
     homeTeam,
@@ -3844,7 +2223,7 @@ function App() {
     country,
     league,
     betData,
-    recentFormData,
+    historicalMatches = buildHistoricalMatchHistory(bets).matches,
   ) => {
     // Check if this is an "Avoid" bet
     if (betData.recommendation && betData.recommendation.includes("Avoid")) {
@@ -3859,315 +2238,16 @@ function App() {
       };
     }
 
-    // Get scoring data for both teams
-    const homeTeamGames = (bets || []).filter(
-      (b) =>
-        (b.HOME_TEAM === homeTeam || b.AWAY_TEAM === homeTeam) &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        b.RESULT &&
-        b.RESULT.trim() !== "",
-    );
-
-    const awayTeamGames = (bets || []).filter(
-      (b) =>
-        (b.HOME_TEAM === awayTeam || b.AWAY_TEAM === awayTeam) &&
-        b.COUNTRY === country &&
-        b.LEAGUE === league &&
-        b.HOME_SCORE &&
-        b.AWAY_SCORE &&
-        b.RESULT &&
-        b.RESULT.trim() !== "",
-    );
-
-    // Calculate average goals
-    const homeTotalGoals = homeTeamGames.reduce(
-      (sum, b) => sum + parseInt(b.HOME_SCORE) + parseInt(b.AWAY_SCORE),
-      0,
-    );
-    const homeAvgGoals =
-      homeTeamGames.length > 0 ? homeTotalGoals / homeTeamGames.length : 0;
-
-    const awayTotalGoals = awayTeamGames.reduce(
-      (sum, b) => sum + parseInt(b.HOME_SCORE) + parseInt(b.AWAY_SCORE),
-      0,
-    );
-    const awayAvgGoals =
-      awayTeamGames.length > 0 ? awayTotalGoals / awayTeamGames.length : 0;
-
-    // Calculate combined average
-    const combinedAvgGoals = (homeAvgGoals + awayAvgGoals) / 2;
-
-    // Create a deduplicated set of all games (to avoid double-counting head-to-head matches)
-    const allGamesMap = new Map();
-    [...homeTeamGames, ...awayTeamGames].forEach((game) => {
-      // Use date + home team + away team as unique key
-      const key = `${game.DATE}_${game.HOME_TEAM}_${game.AWAY_TEAM}`;
-      if (!allGamesMap.has(key)) {
-        allGamesMap.set(key, game);
-      }
-    });
-    const allGames = Array.from(allGamesMap.values());
-    const totalGames = allGames.length;
-
-    // If no data, return no clear trend
-    if (totalGames === 0) {
-      return {
-        bet: "No clear trend",
-        confidence: 3, // Standardized low confidence (consistent with other bet types)
-        avgGoals: 0,
-        totalGames: 0,
-        reasoning: "No historical scoring data available",
-      };
-    }
-
-    // Minimum sample size requirement: 7 games
-    // Higher than Straight Win/Double Chance (3 games) because Over/Under analysis requires:
-    // - Scoring data (HOME_SCORE and AWAY_SCORE must exist)
-    // - More complex statistical analysis (over/under rates across multiple goal lines)
-    // This ensures more reliable predictions for goal-based betting
-    const minSampleSize = 7;
-    if (totalGames < minSampleSize) {
-      return {
-        bet: "No clear trend",
-        confidence: 3, // Low confidence due to insufficient data
-        avgGoals: combinedAvgGoals,
-        totalGames: totalGames,
-        reasoning: `Insufficient data (${totalGames} games). Need at least ${minSampleSize} games for reliable over/under predictions.`,
-      };
-    }
-
-    // Calculate actual over/under rates from historical games
-    // Count how many games went over/under each line
-    const goalLines = [1.5, 2.5, 3.5, 4.5];
-    let bestRecommendation = null;
-    let highestConfidence = 0;
-
-    goalLines.forEach((line) => {
-      // Count games where total goals exceeded the line
-      const overGames = allGames.filter((b) => {
-        const totalGoals = parseInt(b.HOME_SCORE) + parseInt(b.AWAY_SCORE);
-        return totalGoals > line;
-      }).length;
-
-      // Count games where total goals were under the line
-      const underGames = allGames.filter((b) => {
-        const totalGoals = parseInt(b.HOME_SCORE) + parseInt(b.AWAY_SCORE);
-        return totalGoals < line;
-      }).length;
-
-      // Calculate actual rates
-      const overRate = totalGames > 0 ? (overGames / totalGames) * 100 : 0;
-      const underRate = totalGames > 0 ? (underGames / totalGames) * 100 : 0;
-
-      // Use Wilson Score for statistical confidence
-      const overWilsonScore =
-        overGames > 0 ? calculateWilsonScore(overGames, totalGames) : 0;
-      const overWilsonRate = overWilsonScore * 100;
-
-      const underWilsonScore =
-        underGames > 0 ? calculateWilsonScore(underGames, totalGames) : 0;
-      const underWilsonRate = underWilsonScore * 100;
-
-      // Calculate confidence based on Wilson Score (similar to Straight Win)
-      // Use a minimum threshold of 60% for confidence
-      const minThreshold = 60; // Minimum 60% rate for any confidence
-      const minDifference = 10; // Must be at least 10% above/below 50%
-
-      // Check OVER recommendation
-      if (
-        overWilsonRate >= minThreshold &&
-        overWilsonRate - 50 >= minDifference
-      ) {
-        // Wilson rate is already in percentage form (0-100%), use it directly
-        const overConfidence = Math.min(overWilsonRate, 100);
-        if (overConfidence > highestConfidence) {
-          highestConfidence = overConfidence;
-          const goalLabel = line === 1.5 ? "2+" : `${line}+`;
-          const cautiousNote =
-            totalGames < 25
-              ? ` Cautious estimate: ${overWilsonRate.toFixed(0)}% (small sample).`
-              : "";
-          bestRecommendation = {
-            bet: `OVER ${line}`,
-            confidence: overConfidence,
-            avgGoals: combinedAvgGoals,
-            totalGames: totalGames,
-            overRate: overRate,
-            overWilsonRate: overWilsonRate,
-            reasoning: `Strong support for Over ${line}: ${overGames} of ${totalGames} past games had ${goalLabel} goals (avg ${combinedAvgGoals.toFixed(1)} total).${cautiousNote}`,
-          };
-        }
-      }
-
-      // Check UNDER recommendation
-      if (
-        underWilsonRate >= minThreshold &&
-        underWilsonRate - 50 >= minDifference
-      ) {
-        // Wilson rate is already in percentage form (0-100%), use it directly
-        const underConfidence = Math.min(underWilsonRate, 100);
-        if (underConfidence > highestConfidence) {
-          highestConfidence = underConfidence;
-          const cautiousNote =
-            totalGames < 25
-              ? ` Cautious estimate: ${underWilsonRate.toFixed(0)}% (small sample).`
-              : "";
-          bestRecommendation = {
-            bet: `UNDER ${line}`,
-            confidence: underConfidence,
-            avgGoals: combinedAvgGoals,
-            totalGames: totalGames,
-            underRate: underRate,
-            underWilsonRate: underWilsonRate,
-            reasoning: `Strong support for Under ${line}: ${underGames} of ${totalGames} past games had fewer than ${line} goals (avg ${combinedAvgGoals.toFixed(1)} total).${cautiousNote}`,
-          };
-        }
-      }
-    });
-
-    // If no clear recommendation found, return neutral
-    if (!bestRecommendation || highestConfidence < 5) {
-      return {
-        bet: "No clear trend",
-        confidence: 3, // Standardized low confidence (consistent with other bet types)
-        avgGoals: combinedAvgGoals,
-        totalGames: totalGames,
-        reasoning: `No strong over/under pattern. Average: ${combinedAvgGoals.toFixed(1)} goals per game (${totalGames} games).`,
-      };
-    }
-
-    // Apply recent form impact for Over/Under
-    // Consider both teams' form - good form tends to favor OVER, poor form favors UNDER
-    const homeFormImpact = calculateRecentFormImpact(
-      recentFormData,
-      true,
-      false,
-    );
-    const awayFormImpact = calculateRecentFormImpact(
-      recentFormData,
-      false,
-      true,
-    );
-    const avgFormImpact = (homeFormImpact + awayFormImpact) / 2;
-
-    // For OVER bets, boost confidence if teams are in good form (scoring more)
-    // For UNDER bets, boost confidence if teams are in poor form (scoring less)
-    const isOverBet = bestRecommendation.bet.includes("OVER");
-    let formMultiplier = 1.0;
-
-    if (isOverBet && avgFormImpact > 1.0) {
-      // Good form favors OVER
-      formMultiplier = avgFormImpact;
-    } else if (!isOverBet && avgFormImpact < 1.0) {
-      // Poor form favors UNDER
-      formMultiplier = 1.0 + (1.0 - avgFormImpact); // Invert the impact
-    } else if (isOverBet && avgFormImpact < 1.0) {
-      // Poor form reduces OVER confidence
-      formMultiplier = avgFormImpact;
-    } else if (!isOverBet && avgFormImpact > 1.0) {
-      // Good form reduces UNDER confidence
-      formMultiplier = 2.0 - avgFormImpact; // Invert the impact
-    }
-
-    // Cap the multiplier
-    formMultiplier = Math.max(0.9, Math.min(1.1, formMultiplier));
-
-    bestRecommendation.confidence = Math.min(
-      bestRecommendation.confidence * formMultiplier,
-      100,
-    );
-
-    // Apply opponent strength impact for Over/Under
-    // Strong teams tend to score more (favor OVER), weak teams concede more (favor OVER)
-    // Weak teams score less (favor UNDER), strong teams concede less (favor UNDER)
-    const homeOpponentPosition =
-      betData.AWAY_TEAM_POSITION_NUMBER || betData.AWAY_TEAM_POSITION;
-    const awayOpponentPosition =
-      betData.HOME_TEAM_POSITION_NUMBER || betData.HOME_TEAM_POSITION;
-    const homeOpponentForm = recentFormData
-      ? {
-          wins: recentFormData.awayWins || 0,
-          draws: recentFormData.awayDraws || 0,
-          losses: recentFormData.awayLosses || 0,
-        }
-      : null;
-    const awayOpponentForm = recentFormData
-      ? {
-          wins: recentFormData.homeWins || 0,
-          draws: recentFormData.homeDraws || 0,
-          losses: recentFormData.homeLosses || 0,
-        }
-      : null;
-
-    // Average opponent strength (both teams' opponents)
-    const homeOpponentStrength = calculateOpponentStrengthImpact(
-      homeOpponentPosition,
-      homeOpponentForm,
-    );
-    const awayOpponentStrength = calculateOpponentStrengthImpact(
-      awayOpponentPosition,
-      awayOpponentForm,
-    );
-    const avgOpponentStrength =
-      (homeOpponentStrength + awayOpponentStrength) / 2;
-
-    // For OVER: weak opponents (higher multiplier) favor more goals
-    // For UNDER: strong opponents (lower multiplier) favor fewer goals
-    let opponentMultiplier = 1.0;
-    if (isOverBet) {
-      // Weak opponents = higher multiplier = more goals expected
-      opponentMultiplier = avgOpponentStrength;
-    } else {
-      // Strong opponents = lower multiplier = fewer goals expected
-      opponentMultiplier = 2.0 - avgOpponentStrength; // Invert
-    }
-
-    // Cap the multiplier
-    opponentMultiplier = Math.max(0.95, Math.min(1.05, opponentMultiplier));
-    bestRecommendation.confidence = Math.min(
-      bestRecommendation.confidence * opponentMultiplier,
-      100,
-    );
-
-    // Add form note to reasoning if applicable (plain language)
-    if (formMultiplier !== 1.0) {
-      const pct = ((formMultiplier - 1) * 100).toFixed(0);
-      const formNote =
-        formMultiplier > 1.0
-          ? ` Recent form adds +${pct}% confidence.`
-          : ` Recent form reduces confidence by ${pct.replace("-", "")}%.`;
-      bestRecommendation.reasoning += formNote;
-    }
-
-    // Add opponent note (short, readable)
-    const shortOpponentDesc = (pos, form) => {
-      const parts = [];
-      if (pos) {
-        const p = parseInt(pos);
-        if (p <= 3) parts.push("top 3");
-        else if (p <= 6) parts.push("top 6");
-        else if (p >= 15) parts.push("bottom 3");
-        else if (p >= 12) parts.push("bottom half");
-      }
-      if (form && form.wins + form.draws + form.losses >= 3) {
-        parts.push(`${form.wins}W-${form.draws}D-${form.losses}L`);
-      }
-      return parts.length ? parts.join(", ") : "moderate opposition";
-    };
-    const homeOppDesc = shortOpponentDesc(
-      homeOpponentPosition,
-      homeOpponentForm,
-    );
-    const awayOppDesc = shortOpponentDesc(
-      awayOpponentPosition,
-      awayOpponentForm,
-    );
-    bestRecommendation.reasoning += ` Opponents: ${homeTeam} vs ${homeOppDesc}; ${awayTeam} vs ${awayOppDesc}.`;
-
-    return bestRecommendation;
+    const a = evaluateOverUnder(historicalMatches, {
+      ...betData, HOME_TEAM: homeTeam, AWAY_TEAM: awayTeam, COUNTRY: country, LEAGUE: league,
+    }, calculateWilsonScore);
+    const fmt = v => v === null ? "unavailable" : v.toFixed(2);
+    const details = `Home scored/conceded ${fmt(a.home.scored)}/${fmt(a.home.conceded)}; away ${fmt(a.away.scored)}/${fmt(a.away.conceded)}. Estimated total ${fmt(a.estimatedGoals)}; recent selected-fixture estimate ${fmt(a.recentEstimate)}. ${a.candidates[0].mandatoryRejected ? a.candidates[0].reason+". " : ""}Actual goal-market odds unavailable.`;
+    if (!a.selected) return {bet:"No clear trend",confidence:0,avgGoals:a.avgGoals,totalGames:a.total,alternatives:a.candidates,reasoning:"No eligible goal line. "+details};
+    const p=a.selected;
+    return {...p,avgGoals:a.avgGoals,totalGames:a.total,totalBets:a.total,alternatives:a.candidates,
+      ...(p.direction==="OVER"?{overRate:p.successRate,overWilsonRate:p.wilsonWinRate}:{underRate:p.successRate,underWilsonRate:p.wilsonWinRate}),
+      reasoning:`${p.hits}/${a.total} unique fixtures supported ${p.bet}; historical success ${p.successRate.toFixed(1)}%, Wilson ${p.wilsonWinRate.toFixed(1)}%. ${details}`};
   };
 
   // Generate detailed reasoning for why a bet should be avoided (reserved for future use)
@@ -4563,11 +2643,9 @@ function App() {
       setAnalysisResults(results);
 
       // Load segmented accuracy for ranking nudges (fails soft → no change)
-      const calibration = await fetchPredictionCalibration();
-      setPredictionCalibration(calibration);
 
       // Generate bet recommendations using the local function
-      const recommendations = generateBetRecommendations(results, calibration);
+      const recommendations = generateBetRecommendations(results);
       setBetRecommendations(recommendations);
     } catch (error) {
       console.error("Error analyzing new bets:", error);

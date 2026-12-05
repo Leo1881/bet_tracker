@@ -1,0 +1,59 @@
+import {selectionDefaults,marketThresholds,assessCandidate,selectBest,isTicketReady,combinedTicketProbability} from "./finalSelectionService";
+import {buildBestTicket} from "./bestTicketService";
+import {replayRecommendations} from "./recommendationBacktestService";
+const bet={HOME_TEAM:"A",AWAY_TEAM:"B",ODDS1:1.2,HOME_TEAM_GAMES_PLAYED:12,AWAY_TEAM_GAMES_PLAYED:12};
+const option={type:"Straight Win",teamForBet:"A",recommendation:{bet:"A",confidence:90,totalBets:30}};
+test("eligible candidate",()=>expect(isTicketReady(assessCandidate(option,bet))).toBe(true));
+test("long odds blocked",()=>expect(assessCandidate(option,{...bet,ODDS1:1.8}).stakeEligible).toBe(false));
+test("mandatory rejection cannot win",()=>expect(selectBest([assessCandidate({...option,recommendation:{...option.recommendation,mandatoryRejected:true}},bet)]).best.recommendation.bet).toBe("AVOID"));
+test("blacklist warning only",()=>expect(assessCandidate(option,bet,{},true).stakeEligible).toBe(true));
+test("missing season data is evidence risk",()=>expect(assessCandidate(option,{...bet,HOME_TEAM_GAMES_PLAYED:null}).evidenceRisk).toBe("High"));
+test("no high risk ticket exception",()=>expect(isTicketReady({...assessCandidate(option,bet),riskLevel:"High"})).toBe(false));
+test("ticket never fills with rejected candidates",()=>expect(buildBestTicket([{bestBet:{stakeEligible:false}}])).toEqual([]));
+test("unvalidated probability unavailable",()=>expect(combinedTicketProbability([assessCandidate(option,bet)])).toBeNull());
+test("replay excludes same day and future outcomes",()=>{const rows=[1,2,3].map(i=>({DATE:"2026-01-0"+i,COUNTRY:"X",LEAGUE:"Y",HOME_TEAM:"A",AWAY_TEAM:"B",HOME_SCORE:1,AWAY_SCORE:0}));const r=replayRecommendations(rows,(prior,f)=>{expect(f.HOME_SCORE).toBeUndefined();expect(prior.every(p=>p.DATE<f.DATE)).toBe(true);return {type:"Straight Win",stakeEligible:true,recommendation:{bet:"A",confidence:80}};},{modelVersion:"test",holdoutStart:"2026-01-03"});expect(r.holdout.accuracy).toBe(1);expect(r.holdout.fixtures).toBe(1);});
+
+test("cup missing standings alone is not high evidence risk",()=>expect(assessCandidate(option,{...bet,LEAGUE:"DFB Pokal",HOME_TEAM_GAMES_PLAYED:null}).evidenceRisk).toBe("Medium"));
+test("goal market missing standings alone is not high evidence risk",()=>expect(assessCandidate({...option,type:"Over/Under"},{...bet,HOME_TEAM_GAMES_PLAYED:null}).evidenceRisk).toBe("Medium"));
+test("one-sided goals remain high evidence risk and not ticket eligible",()=>{const c=assessCandidate({...option,type:"Over/Under",recommendation:{...option.recommendation,oneSidedScoring:true}},bet);expect(c.evidenceRisk).toBe("High");expect(isTicketReady(c)).toBe(false);});
+
+test("all market thresholds default to 70",()=>expect(Object.values(marketThresholds)).toEqual(Array(12).fill(70)));
+test("market threshold overrides are independent",()=>{
+ const config={...selectionDefaults,marketThresholds:{SW:95,"Over 1.5":80}};
+ const sw=assessCandidate(option,bet,{},false,config);
+ expect(sw.stakeEligible).toBe(false);
+ expect(sw.eligibilityReasons.join(" ")).toContain("95");
+ const goals=assessCandidate({...option,type:"Over/Under",recommendation:{...option.recommendation,bet:"Over 1.5 Goals"}},bet,{},false,config);
+ expect(goals.minimumScore).toBe(80);
+ expect(isTicketReady(goals)).toBe(true);
+});
+test("double chance sides have independent thresholds",()=>{
+ const config={...selectionDefaults,marketThresholds:{"1X":95,"X2":85}};
+ const dc=team=>assessCandidate({...option,type:"Double Chance",teamForBet:team,recommendation:{...option.recommendation,bet:team+" or Draw"}},bet,{},false,config);
+ expect(dc("A").stakeEligible).toBe(false);
+ expect(dc("B").stakeEligible).toBe(true);
+});
+test("lower threshold does not bypass mandatory rejection",()=>{
+ const c=assessCandidate({...option,recommendation:{...option.recommendation,mandatoryRejected:true}},bet,{},false,{...selectionDefaults,marketThresholds:{SW:50}});
+ expect(isTicketReady(c)).toBe(false);
+});
+
+test("cross-competition evidence raises evidence risk without changing score",()=>{
+ const c=assessCandidate({...option,recommendation:{...option.recommendation,evidenceSource:"same country cross-competition"}}, {...bet,LEAGUE:"Cup"});
+ expect(c.evidenceRisk).toBe("Medium");
+ expect(c.outcomeRisk).toBe("Low");
+ expect(c.recommendation.confidence).toBe(90);
+ expect(c.evidenceFactors.some(f=>/Cross-competition/.test(f.reason))).toBe(true);
+});
+test("small sample remains high evidence risk even with strong model score",()=>{
+ const c=assessCandidate({...option,recommendation:{...option.recommendation,totalBets:4}},bet);
+ expect(c.evidenceRisk).toBe("High");
+ expect(c.outcomeRisk).toBe("Low");
+ expect(isTicketReady(c)).toBe(false);
+});
+test("weak score and reliable sample remain separate",()=>{
+ const c=assessCandidate({...option,recommendation:{...option.recommendation,confidence:60}}, {...bet,LEAGUE:"Cup"});
+ expect(c.evidenceRisk).toBe("Low");
+ expect(c.outcomeRisk).toBe("High");
+ expect(isTicketReady(c)).toBe(false);
+});

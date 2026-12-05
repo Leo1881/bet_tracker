@@ -1,0 +1,12 @@
+import { assessStandings } from "./standingsService";
+const base = { TOTAL_TEAMS_IN_LEAGUE:10, HOME_TEAM_POSITION_NUMBER:2, AWAY_TEAM_POSITION_NUMBER:7, HOME_TEAM_GAMES_PLAYED:10, AWAY_TEAM_GAMES_PLAYED:10, HOME_TEAM_POINTS_FROM_TOP:2, AWAY_TEAM_POINTS_FROM_TOP:12, HOME_TEAM_POINTS_FROM_BOTTOM:15, AWAY_TEAM_POINTS_FROM_BOTTOM:5 };
+test("strong consistent mature table",()=>expect(assessStandings(base).favored).toBe("home"));
+test("relative league size matters",()=>expect(assessStandings({...base,TOTAL_TEAMS_IN_LEAGUE:24}).strong).toBe(false));
+test("inconsistent gaps are neutral",()=>expect(assessStandings({...base,AWAY_TEAM_POINTS_FROM_BOTTOM:6}).strong).toBe(false));
+test("missing positions are neutral",()=>expect(assessStandings({...base,AWAY_TEAM_POSITION_NUMBER:""}).strong).toBe(false));
+test("early season reduces evidence",()=>expect(assessStandings({...base,HOME_TEAM_GAMES_PLAYED:3,AWAY_TEAM_GAMES_PLAYED:3}).strong).toBe(false));
+test("unequal games with robust advantage favor home",()=>expect(assessStandings({...base,AWAY_TEAM_GAMES_PLAYED:9}).favored).toBe("home"));
+test("small points gap is neutral",()=>expect(assessStandings({...base,AWAY_TEAM_POINTS_FROM_TOP:3,AWAY_TEAM_POINTS_FROM_BOTTOM:14}).strong).toBe(false));
+test("unequal games with uncertain normalized advantage remain neutral",()=>expect(assessStandings({...base,AWAY_TEAM_GAMES_PLAYED:5}).strong).toBe(false));
+test("impossible points totals remain neutral",()=>expect(assessStandings({...base,HOME_TEAM_GAMES_PLAYED:4}).strong).toBe(false));
+test("unequal games can favor away",()=>expect(assessStandings({...base,HOME_TEAM_POSITION_NUMBER:7,AWAY_TEAM_POSITION_NUMBER:2,HOME_TEAM_GAMES_PLAYED:9,HOME_TEAM_POINTS_FROM_TOP:12,AWAY_TEAM_POINTS_FROM_TOP:2,HOME_TEAM_POINTS_FROM_BOTTOM:5,AWAY_TEAM_POINTS_FROM_BOTTOM:15}).favored).toBe("away"));
