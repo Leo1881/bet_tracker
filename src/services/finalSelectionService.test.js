@@ -1,4 +1,4 @@
-import {assessCandidate,selectBest,isTicketReady,combinedTicketProbability} from "./finalSelectionService";
+import {selectionDefaults,marketThresholds,assessCandidate,selectBest,isTicketReady,combinedTicketProbability} from "./finalSelectionService";
 import {buildBestTicket} from "./bestTicketService";
 import {replayRecommendations} from "./recommendationBacktestService";
 const bet={HOME_TEAM:"A",AWAY_TEAM:"B",ODDS1:1.2,HOME_TEAM_GAMES_PLAYED:12,AWAY_TEAM_GAMES_PLAYED:12};
@@ -16,3 +16,24 @@ test("replay excludes same day and future outcomes",()=>{const rows=[1,2,3].map(
 test("cup missing standings alone is not high evidence risk",()=>expect(assessCandidate(option,{...bet,LEAGUE:"DFB Pokal",HOME_TEAM_GAMES_PLAYED:null}).evidenceRisk).toBe("Medium"));
 test("goal market missing standings alone is not high evidence risk",()=>expect(assessCandidate({...option,type:"Over/Under"},{...bet,HOME_TEAM_GAMES_PLAYED:null}).evidenceRisk).toBe("Medium"));
 test("one-sided goals remain high evidence risk and not ticket eligible",()=>{const c=assessCandidate({...option,type:"Over/Under",recommendation:{...option.recommendation,oneSidedScoring:true}},bet);expect(c.evidenceRisk).toBe("High");expect(isTicketReady(c)).toBe(false);});
+
+test("all market thresholds default to 70",()=>expect(Object.values(marketThresholds)).toEqual(Array(12).fill(70)));
+test("market threshold overrides are independent",()=>{
+ const config={...selectionDefaults,marketThresholds:{SW:95,"Over 1.5":80}};
+ const sw=assessCandidate(option,bet,{},false,config);
+ expect(sw.stakeEligible).toBe(false);
+ expect(sw.eligibilityReasons.join(" ")).toContain("95");
+ const goals=assessCandidate({...option,type:"Over/Under",recommendation:{...option.recommendation,bet:"Over 1.5 Goals"}},bet,{},false,config);
+ expect(goals.minimumScore).toBe(80);
+ expect(isTicketReady(goals)).toBe(true);
+});
+test("double chance sides have independent thresholds",()=>{
+ const config={...selectionDefaults,marketThresholds:{"1X":95,"X2":85}};
+ const dc=team=>assessCandidate({...option,type:"Double Chance",teamForBet:team,recommendation:{...option.recommendation,bet:team+" or Draw"}},bet,{},false,config);
+ expect(dc("A").stakeEligible).toBe(false);
+ expect(dc("B").stakeEligible).toBe(true);
+});
+test("lower threshold does not bypass mandatory rejection",()=>{
+ const c=assessCandidate({...option,recommendation:{...option.recommendation,mandatoryRejected:true}},bet,{},false,{...selectionDefaults,marketThresholds:{SW:50}});
+ expect(isTicketReady(c)).toBe(false);
+});
