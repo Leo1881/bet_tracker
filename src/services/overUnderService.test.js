@@ -17,3 +17,23 @@ test("one team at threshold does not trigger rejection",()=>expect(run(seven.map
 
 test("one-sided scoring permits over 1.5 assessment",()=>{const r=run(seven.map((_,i)=>row(i+1,"A","C",3,0)));expect(r.candidates[0]).toMatchObject({eligible:true,oneSidedScoring:true,mandatoryRejected:false});expect(r.selected.bet).toBe("OVER 1.5");});
 test("no team evidence rejects every line",()=>expect(run([]).candidates.every(c=>!c.eligible)).toBe(true));
+
+test("FB-13 scoring support differs by goals line and direction",()=>{
+ const r=run(seven.map((_,i)=>row(i+1,"A","B",3,1)));
+ expect(r.candidates[0].components.scoring).toBeGreaterThan(r.candidates[2].components.scoring);
+ expect(r.candidates[0].components.scoring+r.candidates[1].components.scoring).toBeCloseTo(100);
+});
+test("FB-13 missing contextual scoring is not zero",()=>{
+ const c=run(seven.map((_,i)=>row(i+1,"A","C",3,0))).candidates[0];
+ expect(c.components.scoring).toBeNull();
+ expect(c.components.recentScoring).toBeNull();
+ expect(c.components.leagueScore).toBeNull();
+ expect(c.confidence).toBeCloseTo(c.components.historical);
+});
+test("FB-13 league context excludes selected team fixtures",()=>{
+ const other=Array.from({length:20},(_,i)=>row(i+1,"C","D",0,0));
+ const c=run([...seven,...other]).candidates[0];
+ expect(c.leagueSample).toBe(20);
+ expect(c.components.leagueScore).toBe(0);
+ expect(c.mandatoryRejected).toBe(true);
+});
