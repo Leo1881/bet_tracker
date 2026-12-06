@@ -571,7 +571,9 @@ export const getTopTeams = (deduplicatedBets) => {
         totalWithResult: 0,
       };
     }
-    team.betTypes[betType].total++;
+    if (result.includes("win") || result.includes("loss")) {
+      team.betTypes[betType].total++;
+    }
     if (result.includes("win")) {
       team.betTypes[betType].wins++;
       team.betTypes[betType].totalWithResult++;
