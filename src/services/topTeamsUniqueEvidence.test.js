@@ -125,3 +125,15 @@ test("unknown and blank market types do not qualify as straight wins", () => {
     expect(rank([{...bet(), BET_TYPE: type}])).toEqual([]);
   }
 });
+
+
+test("legacy and active rankings share actual form independent of market attribution", () => {
+  const rows = Array.from({length: 10}, (_, i) => ({
+    ...bet(i + 1), HOME_SCORE: i % 2, AWAY_SCORE: 1
+  }));
+  rows.push({...bet(11), TEAM_INCLUDED: "Beta", HOME_SCORE: 2, AWAY_SCORE: 0});
+  const legacy = getTopTeams(rows).find(r => r.teamName === "Alpha");
+  const active = rank(rows, 10).find(r => r.teamName === "Alpha");
+  expect(legacy.teamForm).toEqual(active.teamForm);
+  expect(active.teamForm).toEqual({played: 10, wins: 1, draws: 5, losses: 4});
+});
