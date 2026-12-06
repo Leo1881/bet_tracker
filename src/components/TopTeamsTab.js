@@ -183,7 +183,7 @@ const TopTeamsTab = ({ getTopTeams, isTeamBlacklisted }) => {
                 onClick={() => handleSort("totalBets")}
               >
                 <div className="flex items-center gap-2">
-                  Total Bets
+                  Betting Evidence
                   {getSortIcon("totalBets")}
                 </div>
               </th>
@@ -265,7 +265,25 @@ const TopTeamsTab = ({ getTopTeams, isTeamBlacklisted }) => {
                       )}
                   </div>
                 </td>
-                <td className="px-4 py-2 text-gray-300">{team.totalBets}</td>
+                <td className="px-4 py-2 text-gray-300">
+                  <div>{team.totalBets} bets</div>
+                  <div className="text-xs text-gray-400">
+                    {team.uniqueFixtures ?? "—"} unique fixtures
+                  </div>
+                  <div className="text-xs text-gray-400">
+                    {team.uniqueSelections ?? "—"} unique selections
+                  </div>
+                  {team.uniqueSelections > 0 && (
+                    <div className="text-xs text-gray-400">
+                      {team.uniqueSelectionWins}W / {team.uniqueSelectionLosses}L ({team.uniqueSelectionWinRate}%)
+                    </div>
+                  )}
+                  {team.conflictingSelections > 0 && (
+                    <div className="text-xs text-yellow-400">
+                      {team.conflictingSelections} conflicting selections excluded
+                    </div>
+                  )}
+                </td>
                 <td className="px-4 py-2 text-gray-300">
                   <div className="text-sm">
                     <span className="text-green-400">{team.wins}W</span>
