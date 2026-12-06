@@ -898,15 +898,14 @@ export const getTopTeamsByBestMarket = (
   const marketRows = [];
   for (const o of marketStats.values()) {
     const settled = o.wins + o.losses;
-    if (settled < minSettled) continue;
+
 
     const winRate = settled > 0 ? (o.wins / settled) * 100 : 0;
     const weightedWinRate =
       o.weightedTotal > 0
         ? (o.weightedWins / o.weightedTotal) * 100
         : winRate;
-    const wilsonWinRate =
-      calculateWilsonScore(o.weightedWins, o.weightedTotal) * 100;
+
 
     let uniqueSelectionWins = 0, uniqueSelectionLosses = 0, conflictingSelections = 0;
     for (const game of o.games.values()) {
@@ -917,6 +916,8 @@ export const getTopTeamsByBestMarket = (
       }
     }
     const uniqueSelections = uniqueSelectionWins + uniqueSelectionLosses;
+    if (uniqueSelections < minSettled) continue;
+    const wilsonWinRate = calculateWilsonScore(uniqueSelectionWins, uniqueSelections) * 100;
     const last10 = [...o.games.values()].filter(g => Number.isFinite(g.date.getTime()))
       .sort((a, b) => b.date - a.date)
       .slice(0, 10);
@@ -926,9 +927,9 @@ export const getTopTeamsByBestMarket = (
 
     const compositeScore =
       wilsonWinRate * 0.5 +
-      Math.min(o.wins * 2, 100) * 0.3 +
+      Math.min(uniqueSelectionWins * 2, 100) * 0.3 +
       recentWinRate * 0.2 +
-      Math.min(settled * 0.2, 5);
+      Math.min(uniqueSelections * 0.2, 5);
 
     marketRows.push({
       teamName: o.teamName,
