@@ -865,16 +865,27 @@ export const getTopTeamsByBestMarket = (
     }
     o.weightedTotal += weight;
 
-    const home = bet.HOME_TEAM ?? bet.home_team ?? "";
-    const away = bet.AWAY_TEAM ?? bet.away_team ?? "";
-    const dateKey = slipDate
-      ? `${slipDate.getFullYear()}-${String(slipDate.getMonth() + 1).padStart(2, "0")}-${String(slipDate.getDate()).padStart(2, "0")}`
-      : String(bet.DATE ?? bet.date ?? "");
-    const gameKey = `${dateKey}_${home}_${away}`;
-    if (!o.games.has(gameKey)) {
-      o.games.set(gameKey, { date: slipDate || new Date(0), win: false });
+    const date = bet.DATE ?? bet.date ?? bet.Date;
+    const gameKey = fixtureKey({
+      DATE: date, COUNTRY: country, LEAGUE: league,
+      HOME_TEAM: bet.HOME_TEAM ?? bet.home_team,
+      AWAY_TEAM: bet.AWAY_TEAM ?? bet.away_team,
+    });
+    if (gameKey) {
+      const matchDate = new Date(date);
+      if (!o.games.has(gameKey)) {
+        o.games.set(gameKey, { date: matchDate, win: false, selections: new Map() });
+      }
+      const game = o.games.get(gameKey);
+      if (isWin) game.win = true;
+      const type = String(bet.BET_TYPE ?? bet.bet_type ?? "").trim().toLowerCase();
+      const selection = String(bet.BET_SELECTION ?? bet.bet_selection ?? "").trim().toLowerCase().replace(/\s+/g, "");
+      if (type && selection) {
+        const key = JSON.stringify([type, selection]);
+        if (!game.selections.has(key)) game.selections.set(key, new Set());
+        game.selections.get(key).add(isWin ? "win" : "loss");
+      }
     }
-    if (isWin) o.games.get(gameKey).win = true;
   }
 
   const isActive = (teamKey) => {
@@ -897,7 +908,16 @@ export const getTopTeamsByBestMarket = (
     const wilsonWinRate =
       calculateWilsonScore(o.weightedWins, o.weightedTotal) * 100;
 
-    const last10 = [...o.games.values()]
+    let uniqueSelectionWins = 0, uniqueSelectionLosses = 0, conflictingSelections = 0;
+    for (const game of o.games.values()) {
+      for (const outcomes of game.selections.values()) {
+        if (outcomes.size !== 1) { conflictingSelections++; continue; }
+        if (outcomes.has("win")) uniqueSelectionWins++;
+        else uniqueSelectionLosses++;
+      }
+    }
+    const uniqueSelections = uniqueSelectionWins + uniqueSelectionLosses;
+    const last10 = [...o.games.values()].filter(g => Number.isFinite(g.date.getTime()))
       .sort((a, b) => b.date - a.date)
       .slice(0, 10);
     const recentWins = last10.filter((g) => g.win).length;
@@ -919,6 +939,12 @@ export const getTopTeamsByBestMarket = (
       wins: o.wins,
       losses: o.losses,
       totalBets: settled,
+      uniqueFixtures: o.games.size,
+      uniqueSelections,
+      uniqueSelectionWins,
+      uniqueSelectionLosses,
+      conflictingSelections,
+      uniqueSelectionWinRate: uniqueSelections ? Number((100 * uniqueSelectionWins / uniqueSelections).toFixed(1)) : 0,
       winRate: parseFloat(winRate.toFixed(1)),
       weightedWinRate: parseFloat(weightedWinRate.toFixed(1)),
       wilsonWinRate,
