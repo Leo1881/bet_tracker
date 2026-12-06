@@ -152,7 +152,7 @@ const TopTeamsTab = ({ getTopTeams, isTeamBlacklisted }) => {
                 : sortConfig.key === "winsLosses"
                   ? "Wins/Losses"
                   : sortConfig.key === "recentPerformance"
-                    ? "Recent Performance"
+                    ? "Recent Betting Performance"
                     : ""}{" "}
             ({sortConfig.direction === "asc" ? "Ascending" : "Descending"})
           </p>
@@ -201,7 +201,7 @@ const TopTeamsTab = ({ getTopTeams, isTeamBlacklisted }) => {
                 onClick={() => handleSort("recentPerformance")}
               >
                 <div className="flex items-center gap-2">
-                  Recent Performance
+                  Recent Betting Performance
                   {getSortIcon("recentPerformance")}
                 </div>
               </th>
@@ -301,8 +301,11 @@ const TopTeamsTab = ({ getTopTeams, isTeamBlacklisted }) => {
                           : "bg-red-100 text-red-800"
                     }`}
                   >
-                    {team.recentWinRate.toFixed(1)}% ({team.recentBets} games)
+                    {team.recentWinRate.toFixed(1)}% ({team.recentBets} selections)
                   </span>
+                  <div className="text-xs text-gray-400 mt-1">
+                    Team form: {team.teamForm?.played ? `${team.teamForm.wins}W / ${team.teamForm.draws}D / ${team.teamForm.losses}L (${team.teamForm.played} matches)` : "No valid scores"}
+                  </div>
                 </td>
                 <td className="px-4 py-2 text-gray-300">
                   <div className="text-sm">
