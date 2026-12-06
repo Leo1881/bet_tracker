@@ -1,4 +1,29 @@
 import { fixtureKey, buildHistoricalMatchHistory } from "./historicalMatchService";
+
+const buildTeamFormIndex = (rows) => {
+  const { matches } = buildHistoricalMatchHistory(rows || []);
+  const formByTeam = new Map();
+  for (const match of matches) {
+    const date = new Date(match.DATE);
+    if (!Number.isFinite(date.getTime())) continue;
+    for (const [name, side] of [[match.HOME_TEAM, "H"], [match.AWAY_TEAM, "A"]]) {
+      const key = [name, match.COUNTRY, match.LEAGUE].map(v => String(v).trim().toLowerCase()).join("_");
+      if (!formByTeam.has(key)) formByTeam.set(key, []);
+      formByTeam.get(key).push({ date, outcome: match.outcome === "D" ? "D" : match.outcome === side ? "W" : "L" });
+    }
+  }
+  return formByTeam;
+};
+
+const summarizeTeamForm = (formByTeam, teamKey) => {
+  const form = (formByTeam.get(teamKey) || []).slice().sort((a,b) => b.date - a.date).slice(0,10);
+  return {
+      played: form.length,
+      wins: form.filter(g => g.outcome === "W").length,
+      draws: form.filter(g => g.outcome === "D").length,
+      losses: form.filter(g => g.outcome === "L").length,
+    };
+};
 /**
  * Analytics Service
  * Handles analytics functions for league, country, and team performance analysis
@@ -481,6 +506,7 @@ export const getNewestSlipDate = (bets) => {
  * @returns {Array} Array of top performing teams
  */
 export const getTopTeams = (deduplicatedBets) => {
+  const formByTeam = buildTeamFormIndex(deduplicatedBets);
   const teamStats = new Map();
   const teamBets = new Map(); // Store all bets for each team to sort by date
   // Anchor to newest BET_ID in the data so decay works even if sheet lags calendar today
@@ -708,6 +734,7 @@ export const getTopTeams = (deduplicatedBets) => {
 
       return {
         ...team,
+        teamForm: summarizeTeamForm(formByTeam, team.teamKey),
         team: team.teamName, // Map teamName to team for compatibility
         total: team.totalBets, // Map totalBets to total for compatibility
         compositeScore,
@@ -862,18 +889,7 @@ export const getTopTeamsByBestMarket = (
     return anchorDate.getTime() - last.getTime() <= activeMs;
   };
 
-  // Actual form uses all available scored fixtures, independently of market filters.
-  const { matches } = buildHistoricalMatchHistory(deduplicatedBets || []);
-  const formByTeam = new Map();
-  for (const match of matches) {
-    const date = new Date(match.DATE);
-    if (!Number.isFinite(date.getTime())) continue;
-    for (const [name, side] of [[match.HOME_TEAM, "H"], [match.AWAY_TEAM, "A"]]) {
-      const key = [name, match.COUNTRY, match.LEAGUE].map(v => String(v).trim().toLowerCase()).join("_");
-      if (!formByTeam.has(key)) formByTeam.set(key, []);
-      formByTeam.get(key).push({ date, outcome: match.outcome === "D" ? "D" : match.outcome === side ? "W" : "L" });
-    }
-  }
+  const formByTeam = buildTeamFormIndex(deduplicatedBets);
   const marketRows = [];
   for (const o of marketStats.values()) {
     const settled = o.wins + o.losses;
@@ -903,13 +919,7 @@ export const getTopTeamsByBestMarket = (
     const recentOutcomes = last10.flatMap(g => [...g.selections.values()].filter(v => v.size === 1));
     const recentWins = recentOutcomes.filter(v => v.has("win")).length;
     const recentWinRate = recentOutcomes.length ? 100 * recentWins / recentOutcomes.length : 0;
-    const form = (formByTeam.get(o.teamKey) || []).slice().sort((a,b) => b.date - a.date).slice(0,10);
-    const teamForm = {
-      played: form.length,
-      wins: form.filter(g => g.outcome === "W").length,
-      draws: form.filter(g => g.outcome === "D").length,
-      losses: form.filter(g => g.outcome === "L").length,
-    };
+    const teamForm = summarizeTeamForm(formByTeam, o.teamKey);
 
     const compositeScore =
       wilsonWinRate * 0.5 +
