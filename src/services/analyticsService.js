@@ -1,4 +1,4 @@
-import { fixtureKey } from "./historicalMatchService";
+import { fixtureKey, buildHistoricalMatchHistory } from "./historicalMatchService";
 /**
  * Analytics Service
  * Handles analytics functions for league, country, and team performance analysis
@@ -905,6 +905,18 @@ export const getTopTeamsByBestMarket = (
     return anchorDate.getTime() - last.getTime() <= activeMs;
   };
 
+  // Actual form uses all available scored fixtures, independently of market filters.
+  const { matches } = buildHistoricalMatchHistory(deduplicatedBets || []);
+  const formByTeam = new Map();
+  for (const match of matches) {
+    const date = new Date(match.DATE);
+    if (!Number.isFinite(date.getTime())) continue;
+    for (const [name, side] of [[match.HOME_TEAM, "H"], [match.AWAY_TEAM, "A"]]) {
+      const key = [name, match.COUNTRY, match.LEAGUE].map(v => String(v).trim().toLowerCase()).join("_");
+      if (!formByTeam.has(key)) formByTeam.set(key, []);
+      formByTeam.get(key).push({ date, outcome: match.outcome === "D" ? "D" : match.outcome === side ? "W" : "L" });
+    }
+  }
   const marketRows = [];
   for (const o of marketStats.values()) {
     const settled = o.wins + o.losses;
@@ -931,9 +943,16 @@ export const getTopTeamsByBestMarket = (
     const last10 = [...o.games.values()].filter(g => Number.isFinite(g.date.getTime()))
       .sort((a, b) => b.date - a.date)
       .slice(0, 10);
-    const recentWins = last10.filter((g) => g.win).length;
-    const recentWinRate =
-      last10.length > 0 ? (recentWins / last10.length) * 100 : 0;
+    const recentOutcomes = last10.flatMap(g => [...g.selections.values()].filter(v => v.size === 1));
+    const recentWins = recentOutcomes.filter(v => v.has("win")).length;
+    const recentWinRate = recentOutcomes.length ? 100 * recentWins / recentOutcomes.length : 0;
+    const form = (formByTeam.get(o.teamKey) || []).slice().sort((a,b) => b.date - a.date).slice(0,10);
+    const teamForm = {
+      played: form.length,
+      wins: form.filter(g => g.outcome === "W").length,
+      draws: form.filter(g => g.outcome === "D").length,
+      losses: form.filter(g => g.outcome === "L").length,
+    };
 
     const compositeScore =
       wilsonWinRate * 0.5 +
@@ -960,7 +979,8 @@ export const getTopTeamsByBestMarket = (
       weightedWinRate: parseFloat(weightedWinRate.toFixed(1)),
       wilsonWinRate,
       recentWins,
-      recentBets: last10.length,
+      recentBets: recentOutcomes.length,
+      teamForm,
       recentWinRate: parseFloat(recentWinRate.toFixed(1)),
       compositeScore,
       lastBetDate: teamLastSlip.get(o.teamKey) || null,
