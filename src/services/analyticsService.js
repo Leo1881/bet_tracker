@@ -496,26 +496,17 @@ export const getTopTeams = (deduplicatedBets) => {
     const league = bet.LEAGUE ?? bet.league;
     const betType = bet.BET_TYPE ?? bet.bet_type ?? "Unknown";
 
-    // Use TEAM_INCLUDED if available, otherwise use HOME_TEAM or AWAY_TEAM
-    let teamToAnalyze = teamIncluded || homeTeam || awayTeam;
-
-    if (!teamToAnalyze || !country || !league) return;
-
-    // Handle Over/Under bets - use the actual team name instead of bet type
-    if (
-      teamToAnalyze === "Over 1.5" ||
-      teamToAnalyze === "Over 0.5" ||
-      teamToAnalyze === "Under 1.5" ||
-      teamToAnalyze === "Under 0.5" ||
-      teamToAnalyze.includes("Over") ||
-      teamToAnalyze.includes("Under")
-    ) {
-      // For Over/Under bets, use the team from HOME_TEAM or AWAY_TEAM
-      teamToAnalyze = homeTeam || awayTeam;
+    const result = String(bet.RESULT ?? bet.result ?? "").toLowerCase();
+    if (!result.includes("win") && !result.includes("loss")) return;
+    if (!country || !league || categorizeMarket(betType) === "Other") return;
+    const names = categorizeMarket(betType) === "Over/Under"
+      ? [homeTeam, awayTeam] : [teamIncluded || homeTeam || awayTeam];
+    const participants = new Map();
+    for (const value of names) {
+      const name = String(value ?? "").trim();
+      if (name && !/^(over|under)\s*[\d.]+$/i.test(name)) participants.set(name.toLowerCase(), name);
     }
-
-    if (!teamToAnalyze) return;
-
+    for (const teamToAnalyze of participants.values()) {
     // Create unique key for team + country + league combination
     const teamKey = `${teamToAnalyze.toLowerCase()}_${country.toLowerCase()}_${league.toLowerCase()}`;
 
@@ -547,7 +538,6 @@ export const getTopTeams = (deduplicatedBets) => {
     teamBets.get(teamKey).push(bet);
 
     const team = teamStats.get(teamKey);
-    const result = (bet.RESULT ?? bet.result ?? "").toLowerCase();
     const slipDate = parseSlipDateFromBetId(bet);
     const weight = getRecencyWeight(slipDate, anchorDate);
 
@@ -586,6 +576,7 @@ export const getTopTeams = (deduplicatedBets) => {
     // Track last slip date from BET_ID
     if (slipDate && (!team.lastBetDate || slipDate > team.lastBetDate)) {
       team.lastBetDate = slipDate;
+    }
     }
   });
 
@@ -637,6 +628,7 @@ export const getTopTeams = (deduplicatedBets) => {
         const result = String(bet.RESULT ?? bet.result ?? "").toLowerCase();
         selections.get(key).add(result.includes("win") ? "win" : "loss");
       }
+      game.selections = selections;
       for (const outcomes of selections.values()) {
         if (outcomes.size !== 1) { team.conflictingSelections++; continue; }
         team.uniqueSelections++;
@@ -653,17 +645,9 @@ export const getTopTeams = (deduplicatedBets) => {
       .sort((a, b) => b.date - a.date)
       .slice(0, 10);
 
-    let recentWins = 0;
-    last10Games.forEach((game) => {
-      // Game = win if any bet won, loss if all lost
-      const hasWin = game.bets.some((b) =>
-        (b.RESULT ?? b.result ?? "").toLowerCase().includes("win")
-      );
-      if (hasWin) recentWins++;
-    });
-
-    team.recentBets = last10Games.length;
-    team.recentWins = recentWins;
+    const recent = last10Games.flatMap(game => [...game.selections.values()].filter(v => v.size === 1));
+    team.recentBets = recent.length;
+    team.recentWins = recent.filter(v => v.has("win")).length;
 
     // Calculate win rates (raw + recency-weighted)
     const totalBetsWithResult = team.wins + team.losses;
@@ -683,51 +667,24 @@ export const getTopTeams = (deduplicatedBets) => {
 
   // Convert to array and calculate composite score
   const teamsArray = Array.from(teamStats.values() || [])
-    .filter((team) => team && team.totalBets >= 10) // Only teams with at least 10 settled bets
+    .filter((team) => team && team.uniqueSelections >= 10) // Only teams with at least 10 settled bets
     .map((team) => {
       // Wilson on recency-weighted wins/total so old hot streaks fade
       const wilsonScore = calculateWilsonScore(
-        team.weightedWins || 0,
-        team.weightedTotal || 0
+        team.uniqueSelectionWins || 0,
+        team.uniqueSelections || 0
       );
       const wilsonWinRate = wilsonScore * 100; // Convert to percentage
 
       // Calculate composite score using Wilson Score (win rate 50%, total wins 30%, recent performance 20%)
       const winRateScore = wilsonWinRate * 0.5;
-      const totalWinsScore = Math.min((team.wins || 0) * 2, 100) * 0.3; // Cap at 50 wins
+      const totalWinsScore = Math.min((team.uniqueSelectionWins || 0) * 2, 100) * 0.3; // Cap at 50 wins
       const recentPerformanceScore = (team.recentWinRate || 0) * 0.2;
 
       // Add volume bonus for statistical reliability (more bets = more reliable)
-      const volumeBonus = Math.min(team.totalBets * 0.2, 5); // Max 5 point bonus for 25+ bets
+      const volumeBonus = Math.min(team.uniqueSelections * 0.2, 5); // Max 5 point bonus for 25+ bets
 
-      // Calculate bet type specialization bonus
-      let betTypeBonus = 0;
-      if (team.betTypes && Object.keys(team.betTypes).length > 0) {
-        // Find the best performing bet type for this team
-        const bestBetType = Object.entries(team.betTypes)
-          .filter(([_, stats]) => stats.totalWithResult >= 3) // At least 3 bets with results
-          .map(([betType, stats]) => ({
-            betType,
-            winRate:
-              stats.totalWithResult > 0
-                ? (stats.wins / stats.totalWithResult) * 100
-                : 0,
-            volume: stats.totalWithResult,
-          }))
-          .sort((a, b) => b.winRate - a.winRate)[0];
-
-        if (bestBetType && bestBetType.winRate > 60) {
-          // Give bonus for teams that excel at specific bet types
-          betTypeBonus = Math.min((bestBetType.winRate - 60) * 0.1, 5); // Max 5 point bonus
-        }
-      }
-
-      const compositeScore =
-        winRateScore +
-        totalWinsScore +
-        recentPerformanceScore +
-        betTypeBonus +
-        volumeBonus;
+      const compositeScore = winRateScore + totalWinsScore + recentPerformanceScore + volumeBonus;
 
       // Generate bet type breakdown - sort by Wilson score (win rate + volume)
       const betTypeBreakdown = Object.entries(team.betTypes || {})
@@ -766,10 +723,10 @@ export const getTopTeams = (deduplicatedBets) => {
 
 /** Collapse Sheet1 BET_TYPE into SW / DC / O-U */
 const categorizeMarket = (betType) => {
-  const t = String(betType ?? "").toLowerCase();
+  const t = String(betType ?? "").trim().toLowerCase();
   if (t.includes("double chance")) return "Double Chance";
   if (t.includes("over") || t.includes("under")) return "Over/Under";
-  if (t.includes("win") || !t) return "Straight Win";
+  if (["win", "straight win", "1x2"].includes(t)) return "Straight Win";
   return "Other";
 };
 
