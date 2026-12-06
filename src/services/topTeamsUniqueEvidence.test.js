@@ -80,3 +80,25 @@ test("straight win and double chance retain selected-team attribution", () => {
     expect(rows.map(row => row.teamName)).toEqual(["Alpha"]);
   }
 });
+
+
+test("actual team form is independent of goals betting success", () => {
+  const goal = { ...bet(), BET_TYPE: "Over 1.5", BET_SELECTION: "Over 1.5", HOME_SCORE: 1, AWAY_SCORE: 2 };
+  const rows = rank([goal, goal]);
+  expect(rows.find(r => r.teamName === "Alpha").teamForm).toEqual({ played: 1, wins: 0, draws: 0, losses: 1 });
+  expect(rows.find(r => r.teamName === "Beta").teamForm).toEqual({ played: 1, wins: 1, draws: 0, losses: 0 });
+  expect(rows.every(r => r.recentWinRate === 100)).toBe(true);
+});
+
+test("actual form includes draws and excludes conflicting or missing scores", () => {
+  const draw = { ...bet(), HOME_SCORE: 0, AWAY_SCORE: 0 };
+  const conflict = { ...bet(2), HOME_SCORE: 2, AWAY_SCORE: 0 };
+  const row = rank([draw, conflict, { ...conflict, HOME_SCORE: 3 }, bet(3)])[0];
+  expect(row.teamForm).toEqual({ played: 1, wins: 0, draws: 1, losses: 0 });
+});
+
+test("recent betting performance counts distinct selections instead of any winning bet per fixture", () => {
+  const row = rank([bet(), bet(), bet(1, "Loss", "Away Win")])[0];
+  expect(row.recentBets).toBe(2);
+  expect(row.recentWinRate).toBe(50);
+});
