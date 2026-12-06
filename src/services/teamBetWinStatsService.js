@@ -5,7 +5,7 @@
  */
 
 /** Lines you track for Over bets (Team record columns). */
-export const TEAM_RECORD_OVER_LINES = [0.5, 1.5, 2.5];
+export const TEAM_RECORD_OVER_LINES = [0.5, 1.5, 2.5, 3.5];
 
 /** Lines you track for Under bets (Team record columns). */
 export const TEAM_RECORD_UNDER_LINES = [3.5, 4.5, 5.5];
@@ -104,14 +104,7 @@ export function classifyBetForTeamRecord(bet) {
     return null;
   }
 
-  if (bet.BET_TYPE === "Win" || !bet.BET_TYPE || bet.BET_TYPE === "") {
-    return "Straight Win";
-  }
-  if (
-    !bt.includes("double chance") &&
-    !bt.includes("over") &&
-    !bt.includes("under")
-  ) {
+  if (["win", "straight win", "1x2"].includes(bt.trim())) {
     return "Straight Win";
   }
   return null;
