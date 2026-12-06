@@ -54,3 +54,29 @@ test("different market selections remain distinct in their respective market row
     expect(row.uniqueSelections).toBe(1);
   }
 });
+
+
+test("goals market evidence is attributed to both participants without inflating fixture evidence", () => {
+  const goal = { ...bet(), BET_TYPE: "Over 1.5", BET_SELECTION: "Over 1.5", TEAM_INCLUDED: "Over 1.5" };
+  const rows = rank([goal, goal]);
+  expect(rows.map(row => row.teamName).sort()).toEqual(["Alpha", "Beta"]);
+  for (const row of rows) {
+    expect(row.totalBets).toBe(2);
+    expect(row.uniqueFixtures).toBe(1);
+    expect(row.uniqueSelections).toBe(1);
+    expect(row.uniqueSelectionWins).toBe(1);
+  }
+});
+
+test("under losses are attributed to both participants", () => {
+  const rows = rank([{ ...bet(1, "Loss"), BET_TYPE: "Under 3.5", BET_SELECTION: "Under 3.5" }]);
+  expect(rows).toHaveLength(2);
+  for (const row of rows) expect(row.uniqueSelectionLosses).toBe(1);
+});
+
+test("straight win and double chance retain selected-team attribution", () => {
+  for (const type of ["Win", "Double Chance"]) {
+    const rows = rank([{ ...bet(), BET_TYPE: type, BET_SELECTION: type === "Win" ? "Home Win" : "1X" }]);
+    expect(rows.map(row => row.teamName)).toEqual(["Alpha"]);
+  }
+});
