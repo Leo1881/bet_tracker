@@ -1,4 +1,4 @@
-import { getTopTeamsByBestMarket } from "./analyticsService";
+import { getTopTeamsByBestMarket, getTopTeams } from "./analyticsService";
 
 const bet = (day = 1, result = "Win", selection = "Home Win") => ({
   BET_ID: "2026/12/01 - 001",
@@ -101,4 +101,27 @@ test("recent betting performance counts distinct selections instead of any winni
   const row = rank([bet(), bet(), bet(1, "Loss", "Away Win")])[0];
   expect(row.recentBets).toBe(2);
   expect(row.recentWinRate).toBe(50);
+});
+
+
+test("legacy ranking cannot qualify on duplicate selections alone", () => {
+  expect(getTopTeams(Array.from({length: 20}, () => bet()))).toEqual([]);
+});
+
+test("legacy goals attribution includes both teams with unique evidence", () => {
+  const rows = Array.from({length: 10}, (_, i) => ({
+    ...bet(i + 1), BET_TYPE: "Over 1.5", BET_SELECTION: "Over 1.5"
+  }));
+  const ranked = getTopTeams([...rows, ...rows]);
+  expect(ranked.map(r => r.teamName).sort()).toEqual(["Alpha", "Beta"]);
+  for (const row of ranked) {
+    expect(row.uniqueSelections).toBe(10);
+    expect(row.recentBets).toBe(10);
+  }
+});
+
+test("unknown and blank market types do not qualify as straight wins", () => {
+  for (const type of ["", "Unknown", "Winning margin"]) {
+    expect(rank([{...bet(), BET_TYPE: type}])).toEqual([]);
+  }
 });
