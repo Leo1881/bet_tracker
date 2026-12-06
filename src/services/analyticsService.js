@@ -1,3 +1,4 @@
+import { fixtureKey } from "./historicalMatchService";
 /**
  * Analytics Service
  * Handles analytics functions for league, country, and team performance analysis
@@ -594,8 +595,6 @@ export const getTopTeams = (deduplicatedBets) => {
     const team = teamStats.get(teamKey);
     if (!team) return;
 
-    const getDate = (b) => parseSlipDateFromBetId(b) || new Date(0);
-
     // Group settled bets by game (date + home + away)
     const gamesMap = new Map();
     bets
@@ -604,20 +603,24 @@ export const getTopTeams = (deduplicatedBets) => {
         return result.includes("win") || result.includes("loss");
       })
       .forEach((bet) => {
-        const home = bet.HOME_TEAM ?? bet.home_team ?? "";
-        const away = bet.AWAY_TEAM ?? bet.away_team ?? "";
-        const slipDate = parseSlipDateFromBetId(bet);
-        const dateKey = slipDate
-          ? `${slipDate.getFullYear()}-${String(slipDate.getMonth() + 1).padStart(2, "0")}-${String(slipDate.getDate()).padStart(2, "0")}`
-          : String(bet.DATE ?? bet.date ?? bet.Date ?? "");
-        const gameKey = `${dateKey}_${home}_${away}`;
+        const date = bet.DATE ?? bet.date ?? bet.Date;
+        const gameKey = fixtureKey({
+          DATE: date,
+          COUNTRY: bet.COUNTRY ?? bet.country,
+          LEAGUE: bet.LEAGUE ?? bet.league,
+          HOME_TEAM: bet.HOME_TEAM ?? bet.home_team,
+          AWAY_TEAM: bet.AWAY_TEAM ?? bet.away_team,
+        });
+        if (!gameKey) return;
+        const matchDate = new Date(date);
+        if (!Number.isFinite(matchDate.getTime())) return;
         if (!gamesMap.has(gameKey)) {
-          gamesMap.set(gameKey, { date: getDate(bet), bets: [] });
+          gamesMap.set(gameKey, { date: matchDate, bets: [] });
         }
         gamesMap.get(gameKey).bets.push(bet);
       });
 
-    // Sort games by slip date (newest first), take last 10 games
+    // Sort games by match date (newest first), take last 10 games
     const last10Games = Array.from(gamesMap.values())
       .sort((a, b) => b.date - a.date)
       .slice(0, 10);
