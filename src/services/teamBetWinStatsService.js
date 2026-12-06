@@ -1,3 +1,5 @@
+import { classifyMarketFamily, extractTotalsSideAndLine } from "./marketClassificationService";
+export { extractTotalsSideAndLine } from "./marketClassificationService";
 /**
  * Your historical win rate for a team in a league (all bet types + breakdown).
  * Double chance & win types align with App.js getTeamBetTypePerformance.
@@ -53,37 +55,14 @@ export const TEAM_RECORD_COLUMNS = getTeamRecordColumnKeys();
  * Parse side + line from type / selection / team (e.g. TEAM_INCLUDED "Over 1.5").
  * @returns {{ side: "over"|"under", line: number } | null}
  */
-export function extractTotalsSideAndLine(bet) {
-  const blob = `${bet.BET_TYPE || ""} ${bet.BET_SELECTION || ""} ${bet.TEAM_INCLUDED || ""}`;
-  const lower = blob.toLowerCase();
-
-  const m = lower.match(/\b(over|under)\s*(\d+(?:[.,]\d+)?)\b/);
-  if (m) {
-    return {
-      side: m[1].toLowerCase(),
-      line: parseFloat(m[2].replace(",", ".")),
-    };
-  }
-
-  const compact = lower.replace(/\s+/g, "");
-  const m2 = compact.match(/\b(o|u)(\d+(?:[.,]\d+)?)\b/);
-  if (m2) {
-    return {
-      side: m2[1] === "u" ? "under" : "over",
-      line: parseFloat(m2[2].replace(",", ".")),
-    };
-  }
-
-  return null;
-}
 
 /** @returns {string|null} Type key for a column, or null if not shown in Team record breakdown */
 export function classifyBetForTeamRecord(bet) {
   const bt = (bet.BET_TYPE || "").toLowerCase();
   const sel = (bet.BET_SELECTION || "").toLowerCase();
 
-  if (bt.includes("double chance")) {
-    const has12 = bt.includes("12") || sel.includes("12");
+  if (classifyMarketFamily(bt) === "Double Chance") {
+    const has12 = /\b12$/.test(bt.trim()) || sel.replace(/\s+/g, "") === "12";
     if (has12) return "Double Chance 12";
     return "Double Chance";
   }
@@ -104,7 +83,7 @@ export function classifyBetForTeamRecord(bet) {
     return null;
   }
 
-  if (["win", "straight win", "1x2"].includes(bt.trim())) {
+  if (classifyMarketFamily(bt) === "Straight Win") {
     return "Straight Win";
   }
   return null;
