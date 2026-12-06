@@ -1,3 +1,4 @@
+import { classifyMarketFamily as categorizeMarket } from "./marketClassificationService";
 import { fixtureKey, buildHistoricalMatchHistory } from "./historicalMatchService";
 
 const buildTeamFormIndex = (rows) => {
@@ -749,13 +750,7 @@ export const getTopTeams = (deduplicatedBets) => {
 };
 
 /** Collapse Sheet1 BET_TYPE into SW / DC / O-U */
-const categorizeMarket = (betType) => {
-  const t = String(betType ?? "").trim().toLowerCase();
-  if (t.includes("double chance")) return "Double Chance";
-  if (t.includes("over") || t.includes("under")) return "Over/Under";
-  if (["win", "straight win", "1x2"].includes(t)) return "Straight Win";
-  return "Other";
-};
+
 
 /** Must have a settled bet within this many days of the newest slip to stay on Top Teams. */
 export const TOP_TEAMS_ACTIVE_WITHIN_DAYS = 90;
