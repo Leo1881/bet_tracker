@@ -818,7 +818,6 @@ export const getTopTeamsByBestMarket = (
         bet.HOME_TEAM ?? bet.home_team ?? bet.AWAY_TEAM ?? bet.away_team ?? "",
       ).trim();
     }
-    if (!team || junk.test(team)) continue;
 
     const country = String(bet.COUNTRY ?? bet.country ?? "").trim();
     const league = String(bet.LEAGUE ?? bet.league ?? "").trim();
@@ -828,62 +827,73 @@ export const getTopTeamsByBestMarket = (
     if (market === "Other") continue;
     if (forceMarket && market !== forceMarket) continue;
 
-    const teamKey = `${team.toLowerCase()}_${country.toLowerCase()}_${league.toLowerCase()}`;
-    const marketKey = `${teamKey}|${market}`;
-    const slipDate = parseSlipDateFromBetId(bet);
-
-    if (!teamBets.has(teamKey)) teamBets.set(teamKey, []);
-    teamBets.get(teamKey).push(bet);
-
-    if (slipDate) {
-      const prev = teamLastSlip.get(teamKey);
-      if (!prev || slipDate > prev) teamLastSlip.set(teamKey, slipDate);
+    // Goals selections describe the fixture, not just the selected team.
+    const participants = market === "Over/Under"
+      ? [bet.HOME_TEAM ?? bet.home_team, bet.AWAY_TEAM ?? bet.away_team]
+      : [team];
+    const teams = new Map();
+    for (const participant of participants) {
+      const name = String(participant ?? "").trim();
+      if (name && !junk.test(name)) teams.set(name.toLowerCase(), name);
     }
+    for (const team of teams.values()) {
+      const teamKey = `${team.toLowerCase()}_${country.toLowerCase()}_${league.toLowerCase()}`;
+      const marketKey = `${teamKey}|${market}`;
+      const slipDate = parseSlipDateFromBetId(bet);
 
-    if (!marketStats.has(marketKey)) {
-      marketStats.set(marketKey, {
-        teamName: team,
-        country,
-        league,
-        teamKey,
-        market,
-        wins: 0,
-        losses: 0,
-        weightedWins: 0,
-        weightedTotal: 0,
-        games: new Map(),
-      });
-    }
-    const o = marketStats.get(marketKey);
-    const weight = getRecencyWeight(slipDate, anchorDate);
-    const isWin = result.includes("win");
-    if (isWin) {
-      o.wins += 1;
-      o.weightedWins += weight;
-    } else {
-      o.losses += 1;
-    }
-    o.weightedTotal += weight;
+      if (!teamBets.has(teamKey)) teamBets.set(teamKey, []);
+      teamBets.get(teamKey).push(bet);
 
-    const date = bet.DATE ?? bet.date ?? bet.Date;
-    const gameKey = fixtureKey({
-      DATE: date, COUNTRY: country, LEAGUE: league,
-      HOME_TEAM: bet.HOME_TEAM ?? bet.home_team,
-      AWAY_TEAM: bet.AWAY_TEAM ?? bet.away_team,
-    });
-    if (gameKey) {
-      const matchDate = new Date(date);
-      if (!o.games.has(gameKey)) {
-        o.games.set(gameKey, { date: matchDate, win: false, selections: new Map() });
+      if (slipDate) {
+        const prev = teamLastSlip.get(teamKey);
+        if (!prev || slipDate > prev) teamLastSlip.set(teamKey, slipDate);
       }
-      const game = o.games.get(gameKey);
-      if (isWin) game.win = true;
-      const type = String(bet.BET_TYPE ?? bet.bet_type ?? "").trim().toLowerCase();
-      const selection = String(bet.BET_SELECTION ?? bet.bet_selection ?? "").trim().toLowerCase().replace(/\s+/g, "");
-      if (type && selection) {
-        const key = JSON.stringify([type, selection]);
-        if (!game.selections.has(key)) game.selections.set(key, new Set());
-        game.selections.get(key).add(isWin ? "win" : "loss");
+
+      if (!marketStats.has(marketKey)) {
+        marketStats.set(marketKey, {
+          teamName: team,
+          country,
+          league,
+          teamKey,
+          market,
+          wins: 0,
+          losses: 0,
+          weightedWins: 0,
+          weightedTotal: 0,
+          games: new Map(),
+        });
+      }
+      const o = marketStats.get(marketKey);
+      const weight = getRecencyWeight(slipDate, anchorDate);
+      const isWin = result.includes("win");
+      if (isWin) {
+        o.wins += 1;
+        o.weightedWins += weight;
+      } else {
+        o.losses += 1;
+      }
+      o.weightedTotal += weight;
+
+      const date = bet.DATE ?? bet.date ?? bet.Date;
+      const gameKey = fixtureKey({
+        DATE: date, COUNTRY: country, LEAGUE: league,
+        HOME_TEAM: bet.HOME_TEAM ?? bet.home_team,
+        AWAY_TEAM: bet.AWAY_TEAM ?? bet.away_team,
+      });
+      if (gameKey) {
+        const matchDate = new Date(date);
+        if (!o.games.has(gameKey)) {
+          o.games.set(gameKey, { date: matchDate, win: false, selections: new Map() });
+        }
+        const game = o.games.get(gameKey);
+        if (isWin) game.win = true;
+        const type = String(bet.BET_TYPE ?? bet.bet_type ?? "").trim().toLowerCase();
+        const selection = String(bet.BET_SELECTION ?? bet.bet_selection ?? "").trim().toLowerCase().replace(/\s+/g, "");
+        if (type && selection) {
+          const key = JSON.stringify([type, selection]);
+          if (!game.selections.has(key)) game.selections.set(key, new Set());
+          game.selections.get(key).add(isWin ? "win" : "loss");
+        }
       }
     }
   }
