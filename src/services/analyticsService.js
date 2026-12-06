@@ -620,6 +620,34 @@ export const getTopTeams = (deduplicatedBets) => {
         gamesMap.get(gameKey).bets.push(bet);
       });
 
+    // Preserve bet-level totals while exposing separate fixture and selection evidence.
+    team.uniqueFixtures = gamesMap.size;
+    team.uniqueSelections = 0;
+    team.uniqueSelectionWins = 0;
+    team.uniqueSelectionLosses = 0;
+    team.conflictingSelections = 0;
+    for (const game of gamesMap.values()) {
+      const selections = new Map();
+      for (const bet of game.bets) {
+        const type = String(bet.BET_TYPE ?? bet.bet_type ?? "").trim().toLowerCase();
+        const selection = String(bet.BET_SELECTION ?? bet.bet_selection ?? "").trim().toLowerCase().replace(/\s+/g, "");
+        if (!type || !selection) continue;
+        const key = JSON.stringify([type, selection]);
+        if (!selections.has(key)) selections.set(key, new Set());
+        const result = String(bet.RESULT ?? bet.result ?? "").toLowerCase();
+        selections.get(key).add(result.includes("win") ? "win" : "loss");
+      }
+      for (const outcomes of selections.values()) {
+        if (outcomes.size !== 1) { team.conflictingSelections++; continue; }
+        team.uniqueSelections++;
+        if (outcomes.has("win")) team.uniqueSelectionWins++;
+        else team.uniqueSelectionLosses++;
+      }
+    }
+    team.uniqueSelectionWinRate = team.uniqueSelections
+      ? Number((100 * team.uniqueSelectionWins / team.uniqueSelections).toFixed(1))
+      : 0;
+
     // Sort games by match date (newest first), take last 10 games
     const last10Games = Array.from(gamesMap.values())
       .sort((a, b) => b.date - a.date)
