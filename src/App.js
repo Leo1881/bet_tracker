@@ -1806,7 +1806,7 @@ function App() {
       return {
         bet: "AVOID",
         confidence: betData.confidenceScore || 30, // Low confidence for AVOID (30% = old 3/10)
-        successRate: 0,
+        successRate: null,
         totalBets: 0,
         reasoning: betData.recommendation
           .replace("Avoid (", "")
@@ -1819,12 +1819,12 @@ function App() {
     }, recentFormData, calculateWilsonScore);
     const selected = assessment.selected;
     const alternatives = assessment.candidates;
-    const comparison = alternatives.map(c => `${c.team}: ${c.unbeaten}/${c.total} unbeaten, Wilson ${c.base.toFixed(1)}%, score ${c.confidence.toFixed(1)}%`).join("; ");
+    const comparison = alternatives.map(c => `${c.team}: ${c.unbeaten}/${c.total} unbeaten, Wilson ${c.total ? c.base.toFixed(1)+"%" : "unavailable"}, score ${c.confidence.toFixed(1)}%`).join("; ");
     if (!selected) return {
       bet: "No clear winner",
       confidence: 0,
-      successRate: 0,
-      wilsonWinRate: 0,
+      successRate: null,
+      wilsonWinRate: null,
       totalBets: 0,
       alternatives,
       reasoning: `Insufficient or closely matched Double Chance evidence. ${comparison}`,
@@ -1857,7 +1857,7 @@ function App() {
       return {
         bet: "AVOID",
         confidence: betData.confidenceScore || 30,
-        successRate: 0,
+        successRate: null,
         totalBets: 0,
         reasoning: betData.recommendation
           .replace("Avoid (", "")
@@ -1872,8 +1872,8 @@ function App() {
     return {
       bet: a.eligible ? "Home or Away" : "AVOID",
       confidence: a.confidence,
-      successRate: a.sample.rate === null ? 0 : 100*(1-a.sample.rate),
-      wilsonWinRate: a.base,
+      successRate: a.sample.rate === null ? null : 100*(1-a.sample.rate),
+      wilsonWinRate: a.sample.total ? a.base : null,
       totalBets: a.sample.total,
       dc12Evidence: a,
       reasoning: `${a.reason}. Draw rate ${pct(a.sample.rate)} from ${a.sample.total} ${a.source}; home ${pct(a.homeStats.rate)}, away ${pct(a.awayStats.rate)}, venue ${pct(a.venueStats.rate)}, recent ${pct(a.recentRate)}, odds-implied ${pct(a.impliedDraw)}. Standings (context only): ${a.standings}.`,
