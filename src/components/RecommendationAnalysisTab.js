@@ -636,16 +636,14 @@ const RecommendationAnalysisTab = ({
             </div>
             <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
               <div className="text-2xl font-bold text-blue-400">
-                {Math.round(
-                  ((storedResults?.analysis || comparisonResults?.analysis)
-                    ?.correct /
-                    (storedResults?.analysis || comparisonResults?.analysis)
-                      ?.total) *
-                    100
-                ) || 0}
-                %
+                {(() => {
+                  const summary = storedResults?.analysis || comparisonResults?.analysis;
+                  const correct = Number(summary?.correct || 0);
+                  const evaluated = correct + Number(summary?.wrong || 0);
+                  return evaluated ? `${(100 * correct / evaluated).toFixed(1)}%` : "N/A";
+                })()}
               </div>
-              <div className="text-gray-300 text-sm">Overall Accuracy</div>
+              <div className="text-gray-300 text-sm">Evaluated Accuracy</div>
             </div>
           </div>
         )}
