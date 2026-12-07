@@ -32,3 +32,26 @@ test("missing totals line cannot agree", () => {
 test("avoid never agrees with a proposed bet", () => {
   expect(verdict("Win", "Home Win", "Straight Win", "AVOID")).toBe(false);
 });
+
+const category = (type, selection, recommendedType, recommendedBet, team = "") =>
+  getProposedBetVerdict(
+    { BET_TYPE: type, BET_SELECTION: selection, TEAM_INCLUDED: team },
+    { type: recommendedType, recommendation: { bet: recommendedBet } },
+    "Alpha", "Beta", (a,b) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
+  );
+
+test.each([
+  ["Win","Home Win","Straight Win","Alpha","Agree",true],
+  ["Win","Home Win","Double Chance","Alpha or Draw","Compatible selection",false],
+  ["Win","Away Win","Double Chance 12","12","Compatible selection",false],
+  ["Over","Over 2.5","Over/Under","OVER 1.5","Compatible selection",false],
+  ["Win","Home Win","Over/Under","OVER 1.5","Different market",false],
+  ["Win","Home Win","Straight Win","Beta","Disagree",false],
+  ["Win","Home Win","None","AVOID","Avoid recommended",false],
+])("classifies %s %s against %s %s", (type, selection, market, pick, expected, agrees) => {
+  expect(category(type,selection,market,pick)).toMatchObject({category:expected,agrees});
+});
+
+test("conflicting team and selection do not count as exact agreement", () => {
+  expect(category("Win","Home Win","Straight Win","Alpha","Beta")).toMatchObject({category:"Disagree",agrees:false});
+});
