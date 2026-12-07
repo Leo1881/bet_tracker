@@ -1,3 +1,4 @@
+import { parseFinalScore } from "./services/historicalMatchService";
 import { evaluateRecommendationOutcome } from "./services/recommendationOutcomeService";
 import { getProposedBetVerdict as evaluateProposedBetVerdict } from "./services/proposedBetVerdictService";
 import { contextualScore } from "./services/recentFormService";
@@ -2837,9 +2838,11 @@ function App() {
 
             const updateData = {
               actual_result: match.actual_result,
+              actual_home_score: parseFinalScore(match.actual_home_score),
+              actual_away_score: parseFinalScore(match.actual_away_score),
               prediction_accurate: match.analysis.systemPredictionAccurate,
               recommendation_alignment:
-                match.analysis.systemRecommendationAccurate,
+                match.analysis.selectionAgrees,
               your_bet_won: match.analysis.yourBetWon,
               analysis_type: match.analysis.analysisType,
               insight: match.analysis.insight,
