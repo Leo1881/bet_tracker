@@ -668,7 +668,9 @@ function App() {
       debugLog("First few recommendations:", dbRecommendations.slice(0, 3));
 
       // Include all recommendations (even those without results yet)
-      const recommendationsWithResults = dbRecommendations;
+      const recommendationsWithResults = dbRecommendations.map(rec => ({
+        ...rec, evaluatedOutcome: evaluateRecommendationOutcome(rec.recommendation, rec, teamsMatch),
+      })).filter(rec => rec.evaluatedOutcome !== null);
 
       debugLog(
         "Recommendations with results:",
@@ -687,100 +689,10 @@ function App() {
       }
 
       // Calculate accuracy based on system recommendation vs actual game outcome
-      const calculateSystemAccuracy = (
-        recommendation,
-        actualResult,
-        recommendationType,
-      ) => {
-        if (!recommendation || !actualResult) {
-          debugLog("Missing data:", {
-            recommendation,
-            actualResult,
-            recommendationType,
-          });
-          return false;
-        }
-
-        const rec = recommendation.toLowerCase();
-        const result = actualResult.toLowerCase();
-
-        debugLog("Checking accuracy:", { rec, result, recommendationType });
-
-        // System recommended Home Win and home team won
-        if (rec.includes("home win") && result.includes("win")) {
-          debugLog("✅ Home Win correct");
-          return true;
-        }
-
-        // System recommended Away Win and away team won
-        if (rec.includes("away win") && result.includes("win")) {
-          debugLog("✅ Away Win correct");
-          return true;
-        }
-
-        // System recommended Double Chance Home and home team won or drew
-        if (
-          rec.includes("double chance home") &&
-          (result.includes("win") || result.includes("draw"))
-        ) {
-          debugLog("✅ Double Chance Home correct");
-          return true;
-        }
-
-        // System recommended Double Chance Away and away team won or drew
-        if (
-          rec.includes("double chance away") &&
-          (result.includes("win") || result.includes("draw"))
-        ) {
-          debugLog("✅ Double Chance Away correct");
-          return true;
-        }
-
-        // System recommended Double Chance 12 (Home/Away) - correct when either team wins (not draw)
-        if (
-          rec.includes("double chance 12") ||
-          rec.includes("home or away")
-        ) {
-          if (result.includes("win")) {
-            debugLog("✅ Double Chance 12 correct");
-            return true;
-          }
-          if (result.includes("draw")) {
-            debugLog("❌ Double Chance 12 incorrect (draw)");
-            return false;
-          }
-        }
-
-        // System recommended Avoid and team lost
-        if (rec.includes("avoid") && result.includes("loss")) {
-          debugLog("✅ Avoid correct");
-          return true;
-        }
-
-        // System recommended Over and goals were over the line
-        if (rec.includes("over") && result.includes("win")) {
-          debugLog("✅ Over correct");
-          return true;
-        }
-
-        // System recommended Under and goals were under the line
-        if (rec.includes("under") && result.includes("win")) {
-          debugLog("✅ Under correct");
-          return true;
-        }
-
-        debugLog("❌ No match found");
-        return false;
-      };
-
       // Calculate overall accuracy based on system recommendations vs actual outcomes
       const totalPredictions = recommendationsWithResults.length;
       const correctPredictions = recommendationsWithResults.filter((rec) =>
-        calculateSystemAccuracy(
-          rec.recommendation,
-          rec.actual_result,
-          rec.recommendation_type,
-        ),
+        rec.evaluatedOutcome === true,
       ).length;
       const overallAccuracy =
         totalPredictions > 0
@@ -814,11 +726,7 @@ function App() {
       // Calculate accuracy for each confidence group using system accuracy
       const calculateGroupAccuracy = (group) => {
         const correct = group.filter((rec) =>
-          calculateSystemAccuracy(
-            rec.recommendation,
-            rec.actual_result,
-            rec.recommendation_type,
-          ),
+          rec.evaluatedOutcome === true,
         ).length;
         return group.length > 0 ? (correct / group.length) * 100 : 0;
       };
@@ -937,19 +845,9 @@ function App() {
       Object.keys(systemRecommendationGroups).forEach((recCategory) => {
         const group = systemRecommendationGroups[recCategory];
         const correct = group.filter((rec) => {
-          // Only count as correct if there's an actual result
-          if (!rec.actual_result || rec.actual_result.trim() === "") {
-            return false; // Pending results don't count as correct
-          }
-          return calculateSystemAccuracy(
-            rec.recommendation,
-            rec.actual_result,
-            rec.recommendation_type,
-          );
+          return rec.evaluatedOutcome === true;
         }).length;
-        const pending = group.filter(
-          (rec) => !rec.actual_result || rec.actual_result.trim() === "",
-        ).length;
+        const pending = 0;
         accuracyByBetType[recCategory] = {
           total: group.length,
           correct: correct,
@@ -973,11 +871,7 @@ function App() {
       Object.keys(recommendationGroups).forEach((recType) => {
         const group = recommendationGroups[recType];
         const correct = group.filter((rec) =>
-          calculateSystemAccuracy(
-            rec.recommendation,
-            rec.actual_result,
-            rec.recommendation_type,
-          ),
+          rec.evaluatedOutcome === true,
         ).length;
         accuracyByRecommendationType[recType] = {
           total: group.length,
@@ -994,11 +888,7 @@ function App() {
           "High (8-10)": {
             total: confidenceGroups["High (80-100%)"].length,
             correct: confidenceGroups["High (80-100%)"].filter((rec) =>
-              calculateSystemAccuracy(
-                rec.recommendation,
-                rec.actual_result,
-                rec.recommendation_type,
-              ),
+              rec.evaluatedOutcome === true,
             ).length,
             accuracy: Math.round(
               calculateGroupAccuracy(confidenceGroups["High (80-100%)"]) * 100,
@@ -1007,11 +897,7 @@ function App() {
           "Medium (60-79%)": {
             total: confidenceGroups["Medium (60-79%)"].length,
             correct: confidenceGroups["Medium (60-79%)"].filter((rec) =>
-              calculateSystemAccuracy(
-                rec.recommendation,
-                rec.actual_result,
-                rec.recommendation_type,
-              ),
+              rec.evaluatedOutcome === true,
             ).length,
             accuracy: Math.round(
               calculateGroupAccuracy(confidenceGroups["Medium (60-79%)"]) * 100,
@@ -1020,11 +906,7 @@ function App() {
           "Low (40-59%)": {
             total: confidenceGroups["Low (40-59%)"].length,
             correct: confidenceGroups["Low (40-59%)"].filter((rec) =>
-              calculateSystemAccuracy(
-                rec.recommendation,
-                rec.actual_result,
-                rec.recommendation_type,
-              ),
+              rec.evaluatedOutcome === true,
             ).length,
             accuracy: Math.round(
               calculateGroupAccuracy(confidenceGroups["Low (40-59%)"]) * 100,
@@ -1033,11 +915,7 @@ function App() {
           "Very Low (10-39%)": {
             total: confidenceGroups["Very Low (10-39%)"].length,
             correct: confidenceGroups["Very Low (10-39%)"].filter((rec) =>
-              calculateSystemAccuracy(
-                rec.recommendation,
-                rec.actual_result,
-                rec.recommendation_type,
-              ),
+              rec.evaluatedOutcome === true,
             ).length,
             accuracy: Math.round(
               calculateGroupAccuracy(confidenceGroups["Very Low (10-39%)"]) *
