@@ -12,3 +12,26 @@ test("league fallback uses selected sample",()=>expect(run(seven.map((r,i)=>row(
 test("individual rates retained",()=>{const r=run([...seven,row(8,"A","C",0,0)]);expect(r.homeStats.draws).toBe(1);expect(r.awayStats.draws).toBe(0);});
 test("recent draws reduce score",()=>expect(run(seven,bet,{homeSequence:["D","D","D"]}).confidence).toBeLessThan(run(seven).confidence));
 test("odds normalized and missing odds neutral",()=>{expect(run(seven).impliedDraw).toBeNull();expect(run(seven,{...bet,ODDS1:2,ODDSX:4,ODDS2:2}).impliedDraw).toBeCloseTo(0.2);});
+
+test("shared fixtures are counted once in the combined sample",()=>{
+ const r=run(seven);
+ expect(r.composition).toMatchObject({home:7,away:7,shared:7,unique:7,homeOnly:0,awayOnly:0,oneSided:false,leagueFallback:false});
+});
+test("one-sided evidence is identified without changing eligibility",()=>{
+ const r=run(seven.map((_,i)=>row(i+1,"A","C")));
+ expect(r.composition).toMatchObject({home:7,away:0,shared:0,unique:7,oneSided:true,leagueFallback:false});
+ expect(r.eligible).toBe(true);
+});
+test("league fallback is distinguished from team sample",()=>{
+ const r=run(seven.map((_,i)=>row(i+1,"C","D")));
+ expect(r.composition).toMatchObject({home:0,away:0,unique:0,leagueFallback:true});
+ expect(r.sample.total).toBe(7);
+});
+test("draw penalty diagnostics preserve the original score and cap",()=>{
+ const r=run(seven,bet,{homeSequence:["D","D","D"]});
+ expect(r.adjustment.dominant).toContain("Recent form draw rate");
+ expect(r.adjustment.penalty).toBeCloseTo(0.15);
+ expect(r.adjustment.beforePenalty).toBeCloseTo(85);
+ expect(r.adjustment.afterPenalty).toBeCloseTo(85*0.85);
+ expect(r.confidence).toBeCloseTo(r.adjustment.afterPenalty);
+});
