@@ -530,6 +530,11 @@ function RecommendationGameCard({
                     <div>Competition multiplier: {r.dc12Evidence.adjustment.fallbackMultiplier}</div>
                   </div>}
                   {r.teamStatistics?.map(t => <div key={t.side} className="border-t border-white/10 pt-1">{t.team}: {t.wins}/{t.total} wins · Historical success {metric(t.successRate)} · Wilson lower bound {metric(t.wilsonLowerBound)}</div>)}
+                  {card.type==="Over/Under" && r.components && <div className="border-t border-white/10 pt-1">
+                    {Object.entries(r.components).map(([k,v])=><div key={k}>{({historical:"History",scoring:"Estimated goals",recentScoring:"Recent scoring",leagueScore:"League scoring"})[k] || k}: {metric(v)} · Effective weight {metric(r.effectiveWeights?.[k]!=null?100*r.effectiveWeights[k]:null)}{r.unavailableReasons?.[k] ? " · "+r.unavailableReasons[k] : ""}</div>)}
+                    {r.scoringSamples && <div>Team samples: home {r.scoringSamples.home}, away {r.scoringSamples.away} · Prior dated samples: home {r.scoringSamples.recentHome}, away {r.scoringSamples.recentAway} · Independent league fixtures: {r.leagueSample}</div>}
+                    {r.fallbackMultiplier!=null && <div>Evidence multiplier: {r.fallbackMultiplier.toFixed(2)}</div>}
+                  </div>}
                   {r.modelComponents?.map((v,i)=><div key={"sw-component-"+i}>{["History","Recent form","Standings"][i]}: {metric(v)} · Weight {metric(r.modelWeights?.[i]!=null?100*r.modelWeights[i]:null)}</div>)}
                   {r.opponentEvidence && <div>Independent opponent losses: {r.opponentEvidence.hits}/{r.opponentEvidence.total} · Shared excluded: {r.opponentEvidence.shared} · Source: {r.opponentEvidence.source} · Weight {metric(100*r.opponentEvidence.weight)}</div>}
                   {(card.evidenceFactors || []).map((factor,j)=><div key={j} className="text-amber-200">{factor.level} evidence risk: {factor.reason}</div>)}
