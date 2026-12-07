@@ -1686,6 +1686,9 @@ function App() {
       return {
         bet: homeTeam,
         teamStatistics,
+        opponentEvidence: historical.evidence,
+        modelComponents: context.parts,
+        modelWeights: context.weights,
         evidenceSource: homeSource,
         confidence: confidence,
         winRate: homeWinRate,
@@ -1728,6 +1731,9 @@ function App() {
       return {
         bet: awayTeam,
         teamStatistics,
+        opponentEvidence: historical.evidence,
+        modelComponents: context.parts,
+        modelWeights: context.weights,
         evidenceSource: awaySource,
         confidence: confidence,
         winRate: awayWinRate,
