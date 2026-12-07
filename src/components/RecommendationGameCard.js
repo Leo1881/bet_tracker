@@ -436,7 +436,7 @@ function RecommendationGameCard({
             ).toFixed(1)}
             %
           </div>
-          <div className="text-gray-500 text-xs">Odds {rec.odds ?? "Unavailable"}</div>
+          <div className="text-gray-500 text-xs">Recommended market odds: {rec.odds ?? "Not captured"}</div>
           {!!sofaEnrich?.impact?.confidenceDelta && (
             <div className="text-[10px] text-teal-300/80 mt-0.5">
               incl. Sofa adj
@@ -462,7 +462,7 @@ function RecommendationGameCard({
               {fmtPickLine(hero)}
             </div>
             <div className="text-gray-500 text-xs mt-1">
-              Risk: {hero.riskLevel || "—"} · Evidence: {hero.evidenceRisk || "—"} · {isTicketReady(hero) ? "Ticket eligible" : "Not ticket eligible"}
+              Overall Risk: {hero.riskLevel || "—"} · Evidence Risk: {hero.evidenceRisk || "—"} · {isTicketReady(hero) ? "Ticket eligible" : "Not ticket eligible"}
             </div>
           </div>
         )}
@@ -513,13 +513,16 @@ function RecommendationGameCard({
                   <div>Historical fixtures: {r.totalBets ?? r.totalGames ?? "Unavailable"}</div>
                   <div>Evidence source: {r.evidenceSource ?? r.dc12Evidence?.source ?? "Not recorded"}</div>
                   <div>Historical success: {metric(r.historicalSuccessRate ?? r.successRate ?? r.winRate)}</div>
-                  <div>Wilson score: {metric(r.wilsonWinRate ?? r.overWilsonRate ?? r.underWilsonRate)}</div>
-                  <div>Model score: {metric(r.modelScore ?? r.confidence)}</div>
-                  <div>Risk: {card.riskLevel ?? "Unavailable"} · Evidence: {card.evidenceRisk ?? "Unavailable"}</div>
-                  {(card.eligibilityReasons || []).map((reason,j)=><div key={j} className="text-rose-300">{reason}</div>)}
-                  {(card.lossRuleNotes || []).map((reason,j)=><div key={j} className="text-amber-200">{reason}</div>)}
-                  {r.reasoning && <p>{r.reasoning}</p>}
-                  {card.type==="Double Chance" && r.alternatives?.map(c=><div key={c.side} className="border-t border-white/10 pt-1">{c.team}: {c.unbeaten}/{c.total} unbeaten · Wilson {metric(c.base)} · Score {metric(c.confidence)} · {c.eligible?"Sample sufficient":"Insufficient sample"} · {c.evidenceSource ?? "Source not recorded"}</div>)}
+                  <div>Wilson lower bound: {metric(r.wilsonWinRate ?? r.overWilsonRate ?? r.underWilsonRate)}</div>
+                  <div>Model score (uncalibrated): {metric(r.modelScore ?? r.confidence)}</div>
+                  <div>Overall Risk: {card.riskLevel ?? "Unavailable"} · Evidence Risk: {card.evidenceRisk ?? "Unavailable"}</div>
+                  {r.teamStatistics?.map(t => <div key={t.side} className="border-t border-white/10 pt-1">{t.team}: {t.wins}/{t.total} wins · Historical success {metric(t.successRate)} · Wilson lower bound {metric(t.wilsonLowerBound)}</div>)}
+                  {(card.evidenceFactors || []).map((factor,j)=><div key={j} className="text-amber-200">{factor.level} evidence risk: {factor.reason}</div>)}
+                  {!!card.eligibilityReasons?.length && <div className="font-semibold">Rejection reasons</div>}
+                  {[...new Set(card.eligibilityReasons || [])].map((reason,j)=><div key={j} className="text-rose-300">{reason}</div>)}
+                  {[...new Set(card.lossRuleNotes || [])].filter(reason => !(card.eligibilityReasons || []).includes(reason) && !(card.evidenceFactors || []).some(f => `${f.level} evidence risk: ${f.reason}` === reason)).map((reason,j)=><div key={j} className="text-amber-200">{reason}</div>)}
+                  {r.reasoning && !(card.eligibilityReasons || []).includes(r.reasoning) && <p>{r.reasoning}</p>}
+                  {card.type==="Double Chance" && r.alternatives?.map(c=><div key={c.side} className="border-t border-white/10 pt-1">{c.team}: {c.unbeaten}/{c.total} unbeaten · Wilson lower bound {metric(c.total > 0 ? c.base : null)} · Score {metric(c.confidence)} · {c.eligible?"Minimum candidate sample met":"Minimum candidate sample not met"} · {c.evidenceSource ?? "Source not recorded"}</div>)}
                 </div>;
               })}
             </div>
