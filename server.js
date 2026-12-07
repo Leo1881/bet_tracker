@@ -786,6 +786,16 @@ app.post("/api/betslip-recommendations", async (req, res) => {
       }
       return dateStr;
     };
+    // Date-only fixtures: permit today, reject earlier calendar days in South Africa.
+    const today = new Intl.DateTimeFormat("en-CA", {timeZone:"Africa/Johannesburg", year:"numeric", month:"2-digit", day:"2-digit"}).formatToParts(new Date());
+    const part = type => today.find(p => p.type === type).value;
+    const cutoff = part("year") + "-" + part("month") + "-" + part("day");
+    for (const row of recommendations) {
+      const date = typeof row.date === "string" ? parseDate(row.date) : null;
+      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date || date < cutoff) {
+        return res.status(400).json({error: "Upload blocked: past or invalid fixture date (" + row.date + ")."});
+      }
+    }
     const parseNum = (v) => {
       if (v === undefined || v === null || v === "") return null;
       const n = parseFloat(v);
@@ -854,6 +864,21 @@ app.post("/api/betslip-recommendations", async (req, res) => {
     console.error("Error saving betslip recommendations:", error);
     res.status(500).json({ error: error.message });
   }
+});
+
+// Delete only an explicitly selected upload batch, with a count guard.
+app.delete("/api/betslip-recommendations/batch", async (req, res) => {
+  try {
+    const {bet_id, betslip_id, expected_count} = req.body || {};
+    if (typeof bet_id !== "string" || !bet_id.trim() || typeof betslip_id !== "string" || !betslip_id.trim() || !Number.isSafeInteger(expected_count) || expected_count < 1) return res.status(400).json({error:"Batch ID, bet ID and expected count required"});
+    const result = await pool.query(
+      `WITH target AS (SELECT id FROM betslip_recommendations WHERE bet_id=$1 AND betslip_id=$2 FOR UPDATE)
+       DELETE FROM betslip_recommendations WHERE id IN (SELECT id FROM target) AND (SELECT COUNT(*) FROM target)=$3 RETURNING id`,
+      [bet_id, betslip_id, expected_count]
+    );
+    if (result.rowCount !== expected_count) return res.status(409).json({error:"Batch count changed; reload before deleting"});
+    res.json({deleted:result.rowCount});
+  } catch (error) { res.status(500).json({error:error.message}); }
 });
 
 // Evaluate if a recommendation was correct given actual scores (shared logic)
