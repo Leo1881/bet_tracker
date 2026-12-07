@@ -30,7 +30,7 @@ export function buildHistoricalMatchHistory(rows = []) {
     const scoreKey = JSON.stringify([home, away]);
     if (!scores.has(scoreKey)) {
       scores.set(scoreKey, {
-        DATE: row.DATE, COUNTRY: row.COUNTRY, LEAGUE: row.LEAGUE,
+        DATE: row.DATE, BET_ID: row.BET_ID, COUNTRY: row.COUNTRY, LEAGUE: row.LEAGUE,
         HOME_TEAM: row.HOME_TEAM, AWAY_TEAM: row.AWAY_TEAM,
         HOME_SCORE: home, AWAY_SCORE: away,
         outcome: home > away ? "H" : home < away ? "A" : "D",
