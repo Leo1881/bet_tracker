@@ -14,3 +14,12 @@ test.each([
 ])("scoring date %s normalizes to %s",(input,expected)=>{
  expect(scoringDate(input)).toBe(expected);
 });
+
+ test.each([
+ ["13-Dec","2026/12/07 - 638","2026-12-13"],
+ ["02-Jan","2026/12/30 - 001","2027-01-02"],
+ ["31-Dec","2027/01/01 - 002","2026-12-31"],
+ ["31-Feb","2026/02/20 - 003",null],
+ ["13-Dec","invalid",null],
+ ["2025-12-13","2026/12/07 - 638","2025-12-13"]
+ ])("resolves %s with booking ID %s",(value,id,expected)=>expect(scoringDate(value,id)).toBe(expected));
