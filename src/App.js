@@ -1604,6 +1604,11 @@ function App() {
       awayTotal > 0 ? calculateWilsonScore(awayWins, awayTotal) : 0;
     const awayWilsonRate = awayWilsonScore * 100;
 
+    const teamStatistics = [
+      { side: "home", team: homeTeam, total: homeTotal, wins: homeWins, successRate: homeTotal ? homeWinRate : null, wilsonLowerBound: homeTotal ? homeWilsonRate : null },
+      { side: "away", team: awayTeam, total: awayTotal, wins: awayWins, successRate: awayTotal ? awayWinRate : null, wilsonLowerBound: awayTotal ? awayWilsonRate : null },
+    ];
+
     // Minimum sample size requirement: 3 games
     // Standardized across all bet types for basic recommendations
     // Note: Over/Under requires 5 games due to needing scoring data (more complex analysis)
@@ -1617,19 +1622,21 @@ function App() {
         const favoredTeam = standings.favored === "home" ? homeTeam : awayTeam;
         return {
           bet: favoredTeam,
+          teamStatistics,
           evidenceSource: `Home: ${homeSource}; away: ${awaySource}`,
           confidence: 45,
-          winRate: 0,
-          wilsonWinRate: 0,
+          winRate: teamStatistics.find(t => t.team === favoredTeam)?.successRate ?? null,
+          wilsonWinRate: teamStatistics.find(t => t.team === favoredTeam)?.wilsonLowerBound ?? null,
           totalBets: homeTotal + awayTotal,
           reasoning: `Limited historical data. League table favors ${favoredTeam}. ${standings.reason}`,
         };
       }
       return {
         bet: "No clear winner",
+        teamStatistics,
         evidenceSource: `Home: ${homeSource}; away: ${awaySource}`,
         confidence: 30, // Low confidence due to insufficient data (30% = old 3/10)
-        winRate: Math.max(homeWinRate, awayWinRate),
+        winRate: null,
         totalBets: homeTotal + awayTotal,
         reasoning: `Insufficient data (${homeTotal} home games, ${awayTotal} away games). Need at least ${minSampleSize} games per team.`,
       };
@@ -1678,6 +1685,7 @@ function App() {
 
       return {
         bet: homeTeam,
+        teamStatistics,
         evidenceSource: homeSource,
         confidence: confidence,
         winRate: homeWinRate,
@@ -1699,10 +1707,11 @@ function App() {
     if (homeBlockedByPosition || awayBlockedByPosition) {
       return {
         bet: "No clear winner",
+        teamStatistics,
         evidenceSource: `Home: ${homeSource}; away: ${awaySource}`,
         confidence: 35,
-        winRate: Math.max(homeWinRate, awayWinRate),
-        wilsonWinRate: (homeWilsonRate + awayWilsonRate) / 2,
+        winRate: null,
+        wilsonWinRate: null,
         totalBets: homeTotal + awayTotal,
         reasoning: `Historical evidence is insufficient to override the league table. ${standings.reason}`,
       };
@@ -1718,6 +1727,7 @@ function App() {
 
       return {
         bet: awayTeam,
+        teamStatistics,
         evidenceSource: awaySource,
         confidence: confidence,
         winRate: awayWinRate,
@@ -1769,10 +1779,11 @@ function App() {
 
       return {
         bet: "No clear winner",
+        teamStatistics,
         evidenceSource: `Home: ${homeSource}; away: ${awaySource}`,
         confidence: Math.max(confidence, 30), // At least 30% if we have some data
-        winRate: Math.max(homeWinRate, awayWinRate),
-        wilsonWinRate: avgWilsonRate,
+        winRate: null,
+        wilsonWinRate: null,
         totalBets: homeTotal + awayTotal,
         reasoning: `Teams have similar win rates: ${homeTeam} ${homeWinRate.toFixed(1)}% (${homeWilsonRate.toFixed(1)}% Wilson, ${homeTotal} games) vs ${awayTeam} ${awayWinRate.toFixed(1)}% (${awayWilsonRate.toFixed(1)}% Wilson, ${awayTotal} games). Difference: ${wilsonDifference.toFixed(1)}%.${opponentNote}`,
       };
