@@ -2273,7 +2273,10 @@ function App() {
     return bestTeam;
   };
 
+  const [analyzedInputSignature, setAnalyzedInputSignature] = useState(null);
   const analyzeNewBets = async () => {
+    if (isSavingBetslip) return;
+    setAnalyzedInputSignature(null);
     try {
       setIsAnalyzing(true);
 
@@ -2301,6 +2304,7 @@ function App() {
       // Generate bet recommendations using the local function
       const recommendations = generateBetRecommendations(results);
       setBetRecommendations(recommendations);
+      setAnalyzedInputSignature(JSON.stringify(fetchedNewBets));
     } catch (error) {
       console.error("Error analyzing new bets:", error);
     } finally {
@@ -2371,7 +2375,7 @@ function App() {
   const uploadSignature = JSON.stringify([analysisResults?.[0]?.BET_ID, buildUploadRows()]);
   const uploadStatus = uploadError ? `Upload failed: ${uploadError}` : lastUpload?.signature === uploadSignature ? `Uploaded ${lastUpload.count} records at ${lastUpload.time}` : lastUpload?.betId === analysisResults?.[0]?.BET_ID && lastUpload ? 'Changes not uploaded' : 'Current run not confirmed uploaded';
   const saveBetslipToDb = async () => {
-    if (!analysisResults || analysisResults.length === 0) return;
+    if (isAnalyzing || isSavingBetslip || !analysisResults?.length) return;
     try {
       setIsSavingBetslip(true);
       setUploadError('');
@@ -2380,13 +2384,17 @@ function App() {
         alert("No BET_ID in analysis results.");
         return;
       }
+      if (!analyzedInputSignature) throw new Error('Run analysis again before uploading.');
+      const latestRows = await fetchNewBets();
+      if (JSON.stringify(latestRows) !== analyzedInputSignature) throw new Error('Sheet3 has changed since analysis. Run analysis again before uploading.');
+      if (analysisResults.some(row => String(row.BET_ID ?? '').trim() !== String(betId).trim())) throw new Error('Analysis contains mixed betslip IDs. Upload cancelled.');
       const recommendations = buildUploadRows();
       if (recommendations.length !== analysisResults.length) throw new Error('Some analysis rows have no matching recommendation; upload cancelled.');
       const existing = await fetch(`/api/betslip-recommendations?bet_id=${encodeURIComponent(betId)}`);
       if (!existing.ok) throw new Error('Could not verify existing uploads.');
       const previous = await existing.json();
       if (!Array.isArray(previous)) throw new Error('Invalid database response.');
-      if (previous.length && !window.confirm(`Betslip ${betId} already has ${previous.length} saved records. Update matching records?`)) return;
+      if (!window.confirm(`Upload ${recommendations.length} recommendations for betslip ${betId}?\n${previous.length ? `WARNING: ${previous.length} existing records; matching records may be overwritten.` : 'No existing records found.'}\nFirst fixture: ${recommendations[0]?.home_team} vs ${recommendations[0]?.away_team}`)) return;
       if (recommendations.length === 0) {
         alert("No recommendations to save. Run analysis first.");
         return;
