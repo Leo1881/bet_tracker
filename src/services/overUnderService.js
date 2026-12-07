@@ -8,6 +8,14 @@ export function scoringStats(rows,team){
  const conceded=rows.map(m=>norm(m.HOME_TEAM)===name?Number(m.AWAY_SCORE):Number(m.HOME_SCORE));
  return {total:rows.length,scored:avg(scored),conceded:avg(conceded)};
 }
+// Accept only unambiguous full dates; never infer a year or locale.
+export function scoringDate(value){
+ const m=String(value??"").trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/);
+ if(!m)return null;
+ const iso=m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
+ const d=new Date(iso+"T00:00:00Z");
+ return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===iso?iso:null;
+}
 export function evaluateOverUnder(matches,bet,wilson,config=goalDefaults){
  const evidence=fixtureEvidence(matches,bet,config.minSample);
  const h=evidence.home.rows,a=evidence.away.rows,combined=evidence.combined;
@@ -18,11 +26,13 @@ export function evaluateOverUnder(matches,bet,wilson,config=goalDefaults){
  const estimate=(x,y)=>x.total&&y.total?(x.scored+y.conceded+y.scored+x.conceded)/2:null;
  const estimatedGoals=estimate(hs,as);
  // Only use unambiguous ISO dates for recent scoring; these are selected historical fixtures, not actual last five league games.
- const recent=(rows,team)=>scoringStats(rows.filter(m=>/^\d{4}-\d{2}-\d{2}$/.test(String(m.DATE))&&/^\d{4}-\d{2}-\d{2}$/.test(String(bet.DATE))&&String(m.DATE)<String(bet.DATE)).sort((x,y)=>String(y.DATE).localeCompare(String(x.DATE))).slice(0,5),team);
+ const targetDate=scoringDate(bet.DATE);
+ const isPrior=m=>{const date=scoringDate(m.DATE);return Boolean(date&&targetDate&&date<targetDate);};
+ const recent=(rows,team)=>scoringStats(rows.filter(m=>isPrior(m)).sort((x,y)=>scoringDate(y.DATE).localeCompare(scoringDate(x.DATE))).slice(0,5),team);
  const hr=recent(h,bet.HOME_TEAM),ar=recent(a,bet.AWAY_TEAM);
  const recentEstimate=hr.total>=3&&ar.total>=3?estimate(hr,ar):null;
  const total=combined.length,avgGoals=avg(combined.map(m=>m.totalGoals));
- const leagueRows=matches.filter(m=>norm(m.COUNTRY)===norm(bet.COUNTRY)&&norm(m.LEAGUE)===norm(bet.LEAGUE)&&!combined.includes(m)&&/^\d{4}-\d{2}-\d{2}$/.test(String(m.DATE))&&/^\d{4}-\d{2}-\d{2}$/.test(String(bet.DATE))&&String(m.DATE)<String(bet.DATE));
+ const leagueRows=matches.filter(m=>norm(m.COUNTRY)===norm(bet.COUNTRY)&&norm(m.LEAGUE)===norm(bet.LEAGUE)&&!combined.includes(m)&&isPrior(m));
  const candidates=[1.5,2.5,3.5,4.5].flatMap(line=>["OVER","UNDER"].map(direction=>{
   const over=direction==="OVER";
   const hits=combined.filter(m=>over?m.totalGoals>line:m.totalGoals<line).length;
@@ -38,7 +48,7 @@ export function evaluateOverUnder(matches,bet,wilson,config=goalDefaults){
   const leagueScore=leagueRows.length>=20?100*leagueRows.filter(m=>over?m.totalGoals>line:m.totalGoals<line).length/leagueRows.length:null;
   const components={historical:total?historical:null,scoring,recentScoring,leagueScore};
   const effectiveWeights={historical:0.65+(scoring===null?0.20:0)+(recentScoring===null?0.10:0)+(leagueScore===null?0.05:0),scoring:scoring===null?0:0.20,recentScoring:recentScoring===null?0:0.10,leagueScore:leagueScore===null?0:0.05};
-  const unavailableReasons={historical:total?null:"No unique historical fixtures",scoring:scoring===null?"Both teams require scoring evidence":null,recentScoring:recentScoring===null?(!/^\d{4}-\d{2}-\d{2}$/.test(String(bet.DATE))?"Fixture date not ISO normalized":"At least three prior dated fixtures per team required"):null,leagueScore:leagueScore===null?"At least twenty independent prior league fixtures required":null};
+  const unavailableReasons={historical:total?null:"No unique historical fixtures",scoring:scoring===null?"Both teams require scoring evidence":null,recentScoring:recentScoring===null?(!targetDate?"Fixture date invalid or ambiguous":"At least three prior dated fixtures per team required"):null,leagueScore:leagueScore===null?"At least twenty independent prior league fixtures required":null};
   // Correlated historical components are not independent observations.
   // Missing contextual components retain the historical baseline.
   const confidence=Math.min(100,(0.65*historical+0.20*(scoring??historical)+0.10*(recentScoring??historical)+0.05*(leagueScore??historical))*(evidence.fallback?0.95:1));
