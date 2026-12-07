@@ -31,10 +31,10 @@ export function evaluateDoubleChance(matches, bet, form, wilson) {
     const marketSupport=implied?100*(implied[side==="home"?0:2]+implied[1]):null;
     // Supporting 1X2 odds are a bounded ranking nudge, not actual DC prices.
     const rank=confidence+(marketSupport===null?0:(marketSupport-50)*0.04);
-    return {side,team,...history,rate,base,confidence,rank,recent,marketSupport,historyState:context.historyState,eligible:history.total>=3,reason:context.note+historical.note};
+    return {side,team,...history,rate,base,confidence,rank,recent,marketSupport,historyState:context.historyState,components:context.parts,weights:context.weights,opponentEvidence:historical.evidence,eligible:history.total>=3,reason:context.note+historical.note};
   });
   const eligible=candidates.filter(c=>c.eligible).sort((a,b)=>b.rank-a.rank);
   // Provisional separation requirement; no forced side on close evidence.
   const selected=eligible.length && (eligible.length===1||eligible[0].rank-eligible[1].rank>=3)?eligible[0]:null;
-  return {selected,candidates,standings:table.reason};
+  return {selected,candidates,standings:table.reason,selectionDiagnostics:{eligibleCount:eligible.length,separationBypassed:eligible.length===1,rankGap:eligible.length===2?eligible[0].rank-eligible[1].rank:null,minimumGap:3}};
 }
