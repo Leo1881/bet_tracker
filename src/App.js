@@ -3007,38 +3007,29 @@ function App() {
 
     // Separate evaluations
     const yourBetWon = evaluateYourBetOutcome(betSelection, result);
-    const systemRecommendationAccurate = evaluateSystemRecommendationAccuracy(
-      systemRecommendation,
-      betSelection,
-    );
-
-    // Debug logging
-    debugLog(
-      `Debug: System recommendation: "${systemRecommendation}", Your bet: "${betSelection}", Match: ${systemRecommendationAccurate}`,
-    );
-
-    // Determine overall analysis
+    const systemRecommendationAccurate = evaluateSystemPredictionAccuracy(systemRecommendation, actualBet);
+    const selectionAgrees = evaluateSystemRecommendationAccuracy(systemRecommendation, betSelection);
     let analysisType = "";
     let failureReason = "";
     let insight = "";
-
-    if (yourBetWon && systemRecommendationAccurate) {
+    if (systemRecommendationAccurate === null) {
+      analysisType = "Not Evaluated";
+      insight = "System recommendation cannot be evaluated from the available score and selection.";
+    } else if (yourBetWon && systemRecommendationAccurate) {
       analysisType = "Both Correct";
-      insight = "Your bet won and the system recommended what you bet";
-    } else if (yourBetWon && !systemRecommendationAccurate) {
+      insight = "Both selections won against the actual score.";
+    } else if (yourBetWon) {
       analysisType = "You Won, System Wrong";
-      insight =
-        "Your bet won but the system recommended something different than what you bet";
-      failureReason = `System recommended ${systemRecommendation} but you bet ${betSelection}`;
-    } else if (!yourBetWon && systemRecommendationAccurate) {
+      insight = "Your bet won but the system selection lost.";
+    } else if (systemRecommendationAccurate) {
       analysisType = "System Right, You Lost";
-      insight = "System recommended what you bet but your bet lost";
-      failureReason = `System recommended ${systemRecommendation} and you bet ${betSelection}, but you lost`;
+      insight = "The system selection won but your bet lost.";
     } else {
       analysisType = "Both Wrong";
-      insight =
-        "System recommended something different than what you bet, and your bet lost";
-      failureReason = `System recommended ${systemRecommendation} but you bet ${betSelection}, and you lost`;
+      insight = "Both selections lost.";
+    }
+    if (systemRecommendationAccurate === false) {
+      failureReason = "System selection did not win against the final score.";
     }
 
     // Analyze confidence factors that may have been wrong
@@ -3051,10 +3042,8 @@ function App() {
     return {
       yourBetWon,
       systemRecommendationAccurate,
-      systemPredictionAccurate: evaluateSystemPredictionAccuracy(
-        systemRecommendation,
-        actualBet,
-      ),
+      selectionAgrees,
+      systemPredictionAccurate: systemRecommendationAccurate,
       analysisType,
       insight,
       failureReason,
@@ -3071,7 +3060,7 @@ function App() {
     const analysis = {};
 
     // Team confidence analysis
-    if (breakdown.team >= 7 && !isCorrect) {
+    if (breakdown.team >= 7 && isCorrect === false) {
       analysis.team = {
         wasHigh: true,
         issue:
@@ -3080,7 +3069,7 @@ function App() {
     }
 
     // Home/Away confidence analysis
-    if (breakdown.homeAway >= 7 && !isCorrect) {
+    if (breakdown.homeAway >= 7 && isCorrect === false) {
       analysis.homeAway = {
         wasHigh: true,
         issue: "High home/away confidence but advantage didn't matter",
@@ -3088,7 +3077,7 @@ function App() {
     }
 
     // League confidence analysis
-    if (breakdown.league >= 7 && !isCorrect) {
+    if (breakdown.league >= 7 && isCorrect === false) {
       analysis.league = {
         wasHigh: true,
         issue: "High league confidence but league trends didn't apply",
@@ -3096,7 +3085,7 @@ function App() {
     }
 
     // Odds confidence analysis
-    if (breakdown.odds >= 7 && !isCorrect) {
+    if (breakdown.odds >= 7 && isCorrect === false) {
       analysis.odds = {
         wasHigh: true,
         issue: "High odds confidence but market was wrong",
@@ -3124,11 +3113,12 @@ function App() {
     const systemCorrect = matchedRecommendations.filter(
       (m) => m.analysis.systemRecommendationAccurate,
     ).length;
-    const systemWrong = total - systemCorrect;
+    const systemWrong = matchedRecommendations.filter(m => m.analysis.systemRecommendationAccurate === false).length;
+    const systemEvaluated = systemCorrect + systemWrong;
 
     // Calculate accuracies
     const userBetAccuracy = (userBetsWon / total) * 100;
-    const systemAccuracy = (systemCorrect / total) * 100;
+    const systemAccuracy = systemEvaluated ? (systemCorrect / systemEvaluated) * 100 : 0;
 
     // Analyze confidence factor failures
     const confidenceFailures = {
@@ -3142,7 +3132,7 @@ function App() {
 
     matchedRecommendations.forEach((match) => {
       if (
-        !match.analysis.systemRecommendationAccurate &&
+        match.analysis.systemRecommendationAccurate === false &&
         match.analysis.confidenceAnalysis
       ) {
         Object.keys(match.analysis.confidenceAnalysis).forEach((factor) => {
@@ -3155,6 +3145,8 @@ function App() {
 
     return {
       total,
+      systemEvaluated,
+      systemUnevaluated: total - systemEvaluated,
       correct: systemCorrect, // Show system recommendation accuracy
       wrong: systemWrong, // Show system recommendation failures
       accuracy: Math.round(systemAccuracy * 10) / 10, // System accuracy
