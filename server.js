@@ -509,6 +509,8 @@ app.put("/api/recommendations/:id", async (req, res) => {
     const { id } = req.params;
     const {
       actual_result,
+      actual_home_score,
+      actual_away_score,
       prediction_accurate,
       recommendation_alignment,
       your_bet_won,
@@ -546,8 +548,10 @@ app.put("/api/recommendations/:id", async (req, res) => {
         analysis_type = $5,
         insight = $6,
         result_updated_at = $7,
+        actual_home_score = COALESCE($8, actual_home_score),
+        actual_away_score = COALESCE($9, actual_away_score),
         updated_at = NOW()
-      WHERE id = $8
+      WHERE id = $10
       RETURNING *
     `;
 
@@ -559,6 +563,8 @@ app.put("/api/recommendations/:id", async (req, res) => {
       analysis_type,
       insight,
       result_updated_at,
+      actual_home_score ?? null,
+      actual_away_score ?? null,
       id,
     ]);
 
