@@ -530,6 +530,8 @@ function RecommendationGameCard({
                     <div>Competition multiplier: {r.dc12Evidence.adjustment.fallbackMultiplier}</div>
                   </div>}
                   {r.teamStatistics?.map(t => <div key={t.side} className="border-t border-white/10 pt-1">{t.team}: {t.wins}/{t.total} wins · Historical success {metric(t.successRate)} · Wilson lower bound {metric(t.wilsonLowerBound)}</div>)}
+                  {r.modelComponents?.map((v,i)=><div key={"sw-component-"+i}>{["History","Recent form","Standings"][i]}: {metric(v)} · Weight {metric(r.modelWeights?.[i]!=null?100*r.modelWeights[i]:null)}</div>)}
+                  {r.opponentEvidence && <div>Independent opponent losses: {r.opponentEvidence.hits}/{r.opponentEvidence.total} · Shared excluded: {r.opponentEvidence.shared} · Source: {r.opponentEvidence.source} · Weight {metric(100*r.opponentEvidence.weight)}</div>}
                   {(card.evidenceFactors || []).map((factor,j)=><div key={j} className="text-amber-200">{factor.level} evidence risk: {factor.reason}</div>)}
                   {!!card.eligibilityReasons?.length && <div className="font-semibold">Rejection reasons</div>}
                   {[...new Set(card.eligibilityReasons || [])].map((reason,j)=><div key={j} className="text-rose-300">{reason}</div>)}
