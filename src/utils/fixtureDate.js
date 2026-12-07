@@ -1,7 +1,17 @@
 const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
+// Sheets serials encode calendar days from 1899-12-30. Fractions are local times.
+const sheetsEpoch = Date.UTC(1899, 11, 30);
+const dayMilliseconds = 86_400_000;
+
+export function normalizeSheetsDateSerial(serial) {
+  if (!Number.isFinite(serial) || serial < 1 || serial >= 2_958_466) return null;
+  return new Date(sheetsEpoch + Math.floor(serial) * dayMilliseconds).toISOString().slice(0, 10);
+}
+
 // Use the fixture's calendar date. Booking IDs supply the year for DD-MMM.
 export function normalizeFixtureDate(value, betId) {
+  if (typeof value === "number") return normalizeSheetsDateSerial(value);
   const input = String(value ?? "").trim();
   const short = input.match(/^(\d{1,2})-([a-z]{3})$/i);
   if (short) {

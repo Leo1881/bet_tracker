@@ -18,8 +18,9 @@ if (!historyPath || !holdoutStart || !modelVersion || (mode && !["--holdout-only
   process.exitCode = 1;
 } else {
   try {
-    const history = JSON.parse(readFileSync(historyPath, "utf8"));
-    if (!Array.isArray(history)) throw new Error("History must be a JSON array of bet records");
+    const input = JSON.parse(readFileSync(historyPath, "utf8"));
+    const {importSheetsFixtureGrid} = await import("../src/utils/sheetsFixtureImport.js");
+    const history = Array.isArray(input) ? input : importSheetsFixtureGrid(input);
     const {replayRecommendationEngine} = await import("../src/services/recommendationBacktestService.js");
     const report = replayRecommendationEngine(history, {holdoutStart, modelVersion, holdoutOnly: Boolean(mode)});
     if (mode === "--f07") {

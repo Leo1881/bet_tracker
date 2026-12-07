@@ -1,3 +1,5 @@
+import {convertSheetsDataToBets, importSheetsFixtureGrid} from "./sheetsFixtureImport";
+
 // API endpoints for database access
 const API_BASE_URL =
   process.env.REACT_APP_API_URL || "http://localhost:3001/api";
@@ -20,51 +22,30 @@ const SHEETS_CONFIG = {
 };
 
 // Helper function to fetch data from Google Sheets
-const fetchFromGoogleSheets = async (range, strict = false) => {
+const fetchFromGoogleSheets = async (range) => {
   try {
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_CONFIG.spreadsheetId}/values/${range}?key=${SHEETS_CONFIG.apiKey}`;
-    const response = await fetch(url, strict ? { cache: "no-store" } : undefined);
+    const response = await fetch(url);
     if (!response.ok) throw new Error(`Google Sheets HTTP ${response.status}`);
     const data = await response.json();
     return data.values || [];
   } catch (error) {
     console.error(`Error fetching data from Google Sheets ${range}:`, error);
-    if (strict) throw error;
     return [];
   }
 };
 
-// Find header row (in case row 0 is a title) - look for BET_ID, HOME_TEAM, or similar
-const findHeaderRow = (sheetsData) => {
-  const markers = ["bet_id", "home_team", "date", "country", "result"];
-  for (let i = 0; i < Math.min(5, sheetsData.length); i++) {
-    const row = sheetsData[i] || [];
-    const rowStr = row.map((c) => String(c || "").toLowerCase()).join("|");
-    if (markers.some((m) => rowStr.includes(m))) return i;
-  }
-  return 0;
-};
-
-// Helper function to convert Google Sheets data to the expected format
-const convertSheetsDataToBets = (sheetsData) => {
-  if (!sheetsData || sheetsData.length === 0) return [];
-
-  const headerRowIndex = findHeaderRow(sheetsData);
-  const headers = sheetsData[headerRowIndex];
-  const dataRows = sheetsData.slice(headerRowIndex + 1);
-
-  return dataRows.map((row, index) => {
-    const bet = {};
-    headers.forEach((header, colIndex) => {
-      const value = row[colIndex] ?? "";
-      bet[header] = value;
-    });
-
-    bet.id = index + 1;
-
-    return bet;
+async function fetchFixtureRows(sheetName) {
+  const parameters = new URLSearchParams({
+    key: SHEETS_CONFIG.apiKey,
+    ranges: sheetName,
+    fields: "sheets/data/rowData/values(formattedValue,effectiveValue/numberValue,effectiveFormat/numberFormat/type)",
   });
-};
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_CONFIG.spreadsheetId}?${parameters}`;
+  const response = await fetch(url, {cache: "no-store"});
+  if (!response.ok) throw new Error(`Google Sheets HTTP ${response.status}`);
+  return importSheetsFixtureGrid(await response.json());
+}
 
 // Helper function to convert Google Sheets data to team notes format
 const convertSheetsDataToTeamNotes = (sheetsData) => {
@@ -91,8 +72,9 @@ export const fetchSheetData = async (sheetName = "Sheet1") => {
   // For now, prioritize Google Sheets to get it working
   try {
     console.log(`Fetching from Google Sheets - ${sheetName}...`);
-    const sheetsData = await fetchFromGoogleSheets(sheetName);
-    const convertedData = convertSheetsDataToBets(sheetsData);
+    const convertedData = [SHEETS_CONFIG.ranges.bets, SHEETS_CONFIG.ranges.newBets].includes(sheetName)
+      ? await fetchFixtureRows(sheetName)
+      : convertSheetsDataToBets(await fetchFromGoogleSheets(sheetName));
     console.log(
       `Successfully fetched data from Google Sheets ${sheetName}:`,
       convertedData.length
@@ -158,8 +140,7 @@ export const fetchBlacklistedTeams = async () => {
 
 export const fetchNewBets = async () => {
   // Never fall back to potentially stale database input for recommendation runs.
-  const sheetsData = await fetchFromGoogleSheets(SHEETS_CONFIG.ranges.newBets, true);
-  return convertSheetsDataToBets(sheetsData);
+  return fetchFixtureRows(SHEETS_CONFIG.ranges.newBets);
 };
 
 export const fetchTeamNotes = async () => {
