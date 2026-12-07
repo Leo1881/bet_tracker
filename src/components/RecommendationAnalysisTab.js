@@ -110,6 +110,34 @@ const RecommendationAnalysisTab = ({
     }
   };
 
+  const handleDeleteBatch = async () => {
+    if (!selectedBetslip || comparingLocal) return;
+    setComparingLocal(true);
+    try {
+      const response = await fetch("/api/betslip-recommendations?bet_id=" + encodeURIComponent(selectedBetslip));
+      if (!response.ok) throw new Error("Unable to load batches");
+      const rows = await response.json();
+      const batches = new Map();
+      for (const row of rows) if (row.betslip_id) batches.set(row.betslip_id, (batches.get(row.betslip_id) || 0) + 1);
+      if (!batches.size) throw new Error("No identifiable upload batches");
+      const batch = window.prompt("Enter the exact upload batch ID to delete:\n" + [...batches].map(([id,count]) => id + " (" + count + " records)").join("\n"), batches.size === 1 ? [...batches.keys()][0] : "");
+      if (!batch) return;
+      if (!batches.has(batch)) throw new Error("Unknown batch ID");
+      const count = batches.get(batch);
+      if (!window.confirm("Permanently delete " + count + " records from " + selectedBetslip + " / " + batch + "? This cannot be undone.")) return;
+      const deletion = await fetch("/api/betslip-recommendations/batch", {method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({bet_id:selectedBetslip,betslip_id:batch,expected_count:count})});
+      const result = await deletion.json();
+      if (!deletion.ok) throw new Error(result.error || "Deletion failed");
+      setStoredResults(null);
+      setComparisonResults(null);
+      setSelectedBetslip("");
+      const ids = await fetch("/api/betslip-recommendations/bet-ids");
+      if (ids.ok) setAvailableBetslips(await ids.json());
+      alert("Deleted " + result.deleted + " records.");
+    } catch (error) { alert(error.message); }
+    finally { setComparingLocal(false); }
+  };
+
   // Fetch available betslips from new API (betslip_recommendations)
   useEffect(() => {
     const fetchAvailableBetslips = async () => {
@@ -617,6 +645,7 @@ const RecommendationAnalysisTab = ({
           className="ml-3 px-6 py-3 rounded-lg bg-blue-600 text-white font-semibold disabled:opacity-50">
           Re-analyze All Betslips
         </button>
+        <button onClick={handleDeleteBatch} disabled={comparingLocal || !selectedBetslip} className="ml-3 px-4 py-3 rounded-lg bg-red-700 text-white disabled:opacity-50">Delete Upload Batch</button>
         {bulkProgress && (
           <div className="mt-3 text-sm text-gray-300" role="status">
             <p>Processed {bulkProgress.done} of {bulkProgress.count} betslips. Updated {bulkProgress.updated} of {bulkProgress.total} recommendations in successful requests.</p>
