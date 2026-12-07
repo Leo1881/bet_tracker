@@ -1,3 +1,4 @@
+import { evaluateRecommendationOutcome } from "./services/recommendationOutcomeService";
 import { getProposedBetVerdict as evaluateProposedBetVerdict } from "./services/proposedBetVerdictService";
 import { contextualScore } from "./services/recentFormService";
 import { opponentHistorySupport } from "./services/straightWinHistoryService";
@@ -1063,48 +1064,8 @@ function App() {
   // Calculate prediction accuracy (reserved for future use)
   // eslint-disable-next-line no-unused-vars
   const calculatePredictionAccuracy = (bet) => {
-    if (!bet.SYSTEM_RECOMMENDATION || !bet.RESULT) {
-      return "Pending";
-    }
-
-    const recommendation = bet.SYSTEM_RECOMMENDATION.toLowerCase();
-    const result = bet.RESULT.toLowerCase();
-
-    // Handle different recommendation types
-    if (recommendation === "avoid") {
-      // If system said avoid and result was loss, it was accurate
-      return result.includes("loss") ? "Yes" : "No";
-    }
-
-    if (recommendation.includes("win")) {
-      return result.includes("win") ? "Yes" : "No";
-    }
-
-    if (recommendation.includes("over")) {
-      // For over/under, we need to check actual scores
-      if (bet.HOME_SCORE && bet.AWAY_SCORE) {
-        const totalGoals = parseInt(bet.HOME_SCORE) + parseInt(bet.AWAY_SCORE);
-        const goalLine = parseInt(recommendation.match(/\d+/)?.[0] || "2.5");
-        return totalGoals > goalLine ? "Yes" : "No";
-      }
-      return "Pending";
-    }
-
-    if (recommendation.includes("under")) {
-      if (bet.HOME_SCORE && bet.AWAY_SCORE) {
-        const totalGoals = parseInt(bet.HOME_SCORE) + parseInt(bet.AWAY_SCORE);
-        const goalLine = parseInt(recommendation.match(/\d+/)?.[0] || "2.5");
-        return totalGoals < goalLine ? "Yes" : "No";
-      }
-      return "Pending";
-    }
-
-    // For double chance recommendations
-    if (recommendation.includes("or draw")) {
-      return result.includes("win") || result.includes("draw") ? "Yes" : "No";
-    }
-
-    return "Pending";
+    const outcome = evaluateRecommendationOutcome(bet.SYSTEM_RECOMMENDATION, bet, teamsMatch);
+    return outcome === null ? "Pending" : outcome ? "Yes" : "No";
   };
 
   // Check if betslip matches analysis
@@ -3060,18 +3021,9 @@ function App() {
   };
 
   // Evaluate if the system's original prediction about the game outcome was accurate
-  const evaluateSystemPredictionAccuracy = (
-    systemRecommendation,
-    actualResult,
-  ) => {
-    const result = actualResult.toLowerCase();
+  const evaluateSystemPredictionAccuracy = (systemRecommendation, actualBet) =>
+    evaluateRecommendationOutcome(systemRecommendation, actualBet, teamsMatch);
 
-    // Simplified approach: If your bet won, assume the system was right
-    // If your bet lost, assume the system was wrong
-    // This is a proxy for system prediction accuracy based on your betting results
-
-    return result.includes("win");
-  };
 
   // Evaluate if the system's recommendation matched what you actually bet
   const evaluateSystemRecommendationAccuracy = (
@@ -3223,7 +3175,7 @@ function App() {
       systemRecommendationAccurate,
       systemPredictionAccurate: evaluateSystemPredictionAccuracy(
         systemRecommendation,
-        result,
+        actualBet,
       ),
       analysisType,
       insight,
