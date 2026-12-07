@@ -3,8 +3,8 @@ import { extractTotalsSideAndLine } from "./marketClassificationService";
 
 // null means not evaluable; never infer the recommendation outcome from RESULT.
 export function evaluateRecommendationOutcome(recommendation, row, teamsMatch = (a,b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase()) {
-  const home = parseFinalScore(row.HOME_SCORE ?? row.home_score);
-  const away = parseFinalScore(row.AWAY_SCORE ?? row.away_score);
+  const home = parseFinalScore(row.HOME_SCORE ?? row.home_score ?? row.actual_home_score);
+  const away = parseFinalScore(row.AWAY_SCORE ?? row.away_score ?? row.actual_away_score);
   if (home === null || away === null) return null;
   const rec = String(recommendation ?? "").trim().toLowerCase();
   if (!rec || rec === "avoid") return null;
