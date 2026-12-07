@@ -25,3 +25,9 @@ test("unevaluable outcomes are null rather than losses",()=>{
  expect(evaluate("Home Win",row("",0))).toBeNull();
  expect(evaluate("Over 2",row(2,0))).toBeNull();
 });
+
+test("recommendations API actual score fields are supported", () => {
+  expect(evaluate("Away Win", {actual_home_score: 0, actual_away_score: 2, actual_result: "Loss"})).toBe(true);
+  expect(evaluate("Over 1.5", {actual_home_score: 0, actual_away_score: 0})).toBe(false);
+  expect(evaluate("Home Win", {actual_home_score: null, actual_away_score: 0})).toBeNull();
+});
