@@ -28,3 +28,25 @@ test("missing identity is flagged; BET_ID is not required", () => {
   expect(result.matches).toHaveLength(1);
   expect(result.diagnostics.missingIdentity).toEqual([1]);
 });
+
+test("normalizes short dates across market rows and uses the fixture year", () => {
+  const short = row(2, 0, {DATE: "02-Jan", BET_ID: "2026/12/30 - 638", BET_TYPE: "Win"});
+  const result = buildHistoricalMatchHistory([
+    short,
+    row(2, 0, {DATE: "2027-01-02", BET_TYPE: "Over/Under"}),
+    row(0, 0, {DATE: "2026-01-02"}),
+    row(2, 0, {DATE: "02-Jan"}),
+  ]);
+  expect(result.matches).toHaveLength(2);
+  expect(result.matches[0]).toMatchObject({DATE: short.DATE, BET_ID: short.BET_ID, normalizedDate: "2027-01-02"});
+  expect(result.diagnostics.invalidDates).toEqual([3]);
+});
+
+test("flags conflicts across full and shortened dates", () => {
+  const result = buildHistoricalMatchHistory([
+    row(2, 0, {DATE: "31-Dec", BET_ID: "2027/01/01 - 002"}),
+    row(0, 0, {DATE: "2026-12-31"}),
+  ]);
+  expect(result.matches).toEqual([]);
+  expect(result.diagnostics.conflicts[0].scores).toEqual([[2, 0], [0, 0]]);
+});

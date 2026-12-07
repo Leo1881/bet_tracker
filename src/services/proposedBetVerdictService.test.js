@@ -1,3 +1,4 @@
+import {teamsMatch} from "../utils/teamNameUtils";
 import { getProposedBetVerdict } from "./proposedBetVerdictService";
 
 const verdict = (type, selection, recommendedType, recommendedBet, team = "Alpha") =>
@@ -54,4 +55,13 @@ test.each([
 
 test("conflicting team and selection do not count as exact agreement", () => {
   expect(category("Win","Home Win","Straight Win","Alpha","Beta")).toMatchObject({category:"Disagree",agrees:false});
+});
+
+test("uses real team aliases and identifies away double chance", () => {
+  const result = getProposedBetVerdict(
+    {BET_TYPE: "Double Chance", BET_SELECTION: "X2", TEAM_INCLUDED: "Man Utd"},
+    {type: "Double Chance", recommendation: {bet: "Manchester United or Draw"}},
+    "Arsenal", "Manchester United", teamsMatch,
+  );
+  expect(result).toMatchObject({category: "Agree", agrees: true});
 });

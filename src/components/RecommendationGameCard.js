@@ -1,3 +1,4 @@
+import {sampleLabel} from "../services/recommendationEvidenceService";
 import {isTicketReady} from "../services/finalSelectionService";
 import React from "react";
 import AiSecondOpinion from "./AiSecondOpinion";
@@ -9,13 +10,21 @@ const fmtPickLine = (card) => {
   if (bet === "AVOID") return "AVOID";
   const confLabel =
     conf != null && !Number.isNaN(Number(conf))
-      ? ` (${Number(conf).toFixed(1)}%)`
+      ? ` (score ${Number(conf).toFixed(1)})`
       : "";
   return `${bet}${confLabel}`;
 };
 
 const isCardTicketReady = isTicketReady;
 const metric = v => v == null || !Number.isFinite(Number(v)) ? 'Unavailable' : Number(v).toFixed(1)+'%';
+
+const verdictColors = {
+  "Agree": "bg-green-500/15 border-green-500/30 text-green-300",
+  "Compatible selection": "bg-teal-500/15 border-teal-500/30 text-teal-300",
+  "Different market": "bg-sky-500/15 border-sky-500/30 text-sky-300",
+  "Disagree": "bg-rose-500/15 border-rose-500/30 text-rose-300",
+  "Avoid recommended": "bg-amber-500/15 border-amber-500/30 text-amber-300",
+};
 
 const FormLetters = ({ letters }) => {
   const list = Array.isArray(letters) ? letters : [];
@@ -416,9 +425,7 @@ function RecommendationGameCard({
             {rec.proposedBetVerdict != null && (
               <span
                 className={`px-1.5 py-0.5 rounded text-[11px] border ${
-                  rec.proposedBetVerdict.agrees
-                    ? "bg-green-500/15 border-green-500/30 text-green-300"
-                    : "bg-amber-500/15 border-amber-500/30 text-amber-300"
+                  verdictColors[rec.proposedBetVerdict.category ?? (rec.proposedBetVerdict.agrees ? "Agree" : "Disagree")]
                 }`}
                 title={rec.proposedBetVerdict.reason || ""}
               >
@@ -430,18 +437,10 @@ function RecommendationGameCard({
         </div>
         <div className="text-right shrink-0">
           <div className="text-blue-400 font-semibold text-sm">
-            {(
-              Number(rec.confidence || 0) +
-              Number(sofaEnrich?.impact?.confidenceDelta || 0)
-            ).toFixed(1)}
-            %
+            Model score (uncalibrated) {Number(rec.confidence ?? 0).toFixed(1)}
           </div>
           <div className="text-gray-500 text-xs">Recommended market odds: {rec.odds ?? "Not captured"}</div>
-          {!!sofaEnrich?.impact?.confidenceDelta && (
-            <div className="text-[10px] text-teal-300/80 mt-0.5">
-              incl. Sofa adj
-            </div>
-          )}
+
         </div>
       </div>
 
@@ -504,17 +503,18 @@ function RecommendationGameCard({
           <div className="space-y-3 pt-1 border-t border-white/10">
             <div className="space-y-2">
               <h5 className="text-sm font-semibold text-white">All assessed candidates</h5>
-              <p className="text-xs text-gray-400">Model scores are uncalibrated, not predicted probabilities. Eligibility and ticket readiness are separate.</p>
+              <p className="text-xs text-gray-400">Model scores are uncalibrated. Market eligibility, final selection and ticket readiness use separate checks.</p>
               {candidates.map((card,i)=>{
                 const r=card.recommendation || {};
+                const count = r.totalBets ?? r.totalGames ?? 0;
                 return <div key={i} className="rounded-lg border border-white/10 p-3 text-xs text-gray-300 space-y-1">
                   <div className="font-semibold text-white">{card.type} · {r.bet}</div>
-                  <div>{card.stakeEligible ? "Market eligible" : "Rejected"} · {isTicketReady(card) ? "Ticket eligible" : "Not ticket eligible"}</div>
-                  <div>Historical fixtures: {r.totalBets ?? r.totalGames ?? "Unavailable"}</div>
+                  <div>Market {r.eligible ? "eligible" : "ineligible"} · Final selection {card.stakeEligible ? "eligible" : "ineligible"} · Ticket {isTicketReady(card) ? "ready" : "not ready"}</div>
+                  <div>Historical fixtures: {count} ({sampleLabel(count)})</div>
                   <div>Evidence source: {r.evidenceSource ?? r.dc12Evidence?.source ?? "Not recorded"}</div>
                   <div>Historical success: {metric(r.historicalSuccessRate ?? r.successRate ?? r.winRate)}</div>
-                  <div>Wilson lower bound: {metric(r.wilsonWinRate ?? r.overWilsonRate ?? r.underWilsonRate)}</div>
-                  <div>Model score (uncalibrated): {metric(r.modelScore ?? r.confidence)}</div>
+                  <div>Historical Wilson lower bound: {metric(r.wilsonWinRate ?? r.overWilsonRate ?? r.underWilsonRate)}</div>
+                  <div>Model score (uncalibrated): {(r.modelScore ?? r.confidence)?.toFixed(1) ?? "Unavailable"}</div>
                   <div>Overall Risk: {card.riskLevel ?? "Unavailable"} · Evidence Risk: {card.evidenceRisk ?? "Unavailable"}</div>
                   {r.dc12Evidence?.composition && <div className="border-t border-white/10 pt-1">
                     <div>Team sample: home {r.dc12Evidence.composition.home}, away {r.dc12Evidence.composition.away}, shared {r.dc12Evidence.composition.shared}, unique {r.dc12Evidence.composition.unique}</div>
@@ -529,27 +529,25 @@ function RecommendationGameCard({
                     <div>Before adjustment: {metric(r.dc12Evidence.adjustment.beforePenalty)} · After adjustment (before eligibility gate): {metric(r.dc12Evidence.adjustment.afterPenalty)}</div>
                     <div>Competition multiplier: {r.dc12Evidence.adjustment.fallbackMultiplier}</div>
                   </div>}
-                  {r.teamStatistics?.map(t => <div key={t.side} className="border-t border-white/10 pt-1">{t.team}: {t.wins}/{t.total} wins · Historical success {metric(t.successRate)} · Wilson lower bound {metric(t.wilsonLowerBound)}</div>)}
+                  {r.teamStatistics?.map(t => <div key={t.side} className="border-t border-white/10 pt-1">{t.team}: {t.wins}/{t.total} wins · Historical success {metric(t.successRate)} · Historical Wilson lower bound {metric(t.wilsonLowerBound)}</div>)}
                   {card.type==="Over/Under" && r.components && <div className="border-t border-white/10 pt-1">
                     {Object.entries(r.components).map(([k,v])=><div key={k}>{({historical:"History",scoring:"Estimated goals",recentScoring:"Recent scoring",leagueScore:"League scoring"})[k] || k}: {metric(v)} · Effective weight {metric(r.effectiveWeights?.[k]!=null?100*r.effectiveWeights[k]:null)}{r.unavailableReasons?.[k] ? " · "+r.unavailableReasons[k] : ""}</div>)}
                     {r.scoringSamples && <div>Team samples: home {r.scoringSamples.home}, away {r.scoringSamples.away} · Prior dated samples: home {r.scoringSamples.recentHome}, away {r.scoringSamples.recentAway} · Independent league fixtures: {r.leagueSample}</div>}
                     {r.fallbackMultiplier!=null && <div>Evidence multiplier: {r.fallbackMultiplier.toFixed(2)}</div>}
                   </div>}
                   {r.modelComponents?.map((v,i)=><div key={"sw-component-"+i}>{["History","Recent form","Standings"][i]}: {metric(v)} · Weight {metric(r.modelWeights?.[i]!=null?100*r.modelWeights[i]:null)}</div>)}
-                  {r.opponentEvidence && <div>Independent opponent losses: {r.opponentEvidence.hits}/{r.opponentEvidence.total} · Shared excluded: {r.opponentEvidence.shared} · Source: {r.opponentEvidence.source} · Weight {metric(100*r.opponentEvidence.weight)}</div>}
-                  {(card.evidenceFactors || []).map((factor,j)=><div key={j} className="text-amber-200">{factor.level} evidence risk: {factor.reason}</div>)}
+                  {r.opponentEvidence && <div>Independent opponent {card.type === "Double Chance" ? "non-wins" : "losses"}: {r.opponentEvidence.hits}/{r.opponentEvidence.total} · Shared excluded: {r.opponentEvidence.shared} · Source: {r.opponentEvidence.source} · Weight {metric(100*r.opponentEvidence.weight)}</div>}
+                  {(card.evidenceFactors || []).map((factor,j)=><div key={factor.id ?? j} className="text-amber-200">{factor.level} evidence risk: {factor.reason}</div>)}
                   {!!card.eligibilityReasons?.length && <div className="font-semibold">Rejection reasons</div>}
                   {[...new Set(card.eligibilityReasons || [])].map((reason,j)=><div key={j} className="text-rose-300">{reason}</div>)}
                   {[...new Set(card.lossRuleNotes || [])].filter(reason => !(card.eligibilityReasons || []).includes(reason) && !(card.evidenceFactors || []).some(f => `${f.level} evidence risk: ${f.reason}` === reason)).map((reason,j)=><div key={j} className="text-amber-200">{reason}</div>)}
                   {r.reasoning && !(card.eligibilityReasons || []).includes(r.reasoning) && <p>{r.reasoning}</p>}
                   {card.type==="Double Chance" && r.selectionDiagnostics && <div className="border-t border-white/10 pt-1">Eligible candidates: {r.selectionDiagnostics.eligibleCount} · {r.selectionDiagnostics.separationBypassed ? "Ranking separation bypassed: only one candidate meets minimum sample" : r.selectionDiagnostics.rankGap != null ? "Ranking gap: "+r.selectionDiagnostics.rankGap.toFixed(1)+" (minimum "+r.selectionDiagnostics.minimumGap+")" : "No eligible candidates"}</div>}
-                  {card.type==="Double Chance" && r.alternatives?.map(c=><div key={c.side} className="border-t border-white/10 pt-1">
-                    <div>{c.team}: {c.unbeaten}/{c.total} unbeaten · Wilson lower bound {metric(c.total > 0 ? c.base : null)} · Score {metric(c.confidence)} · {c.eligible?"Minimum candidate sample met":"Excluded: minimum 3 fixtures not met"} · {c.evidenceSource ?? "Source not recorded"}</div>
-                    <div>Ranking score: {c.rank == null ? "Unavailable" : c.rank.toFixed(1)} · Market support: {metric(c.marketSupport)}</div>
-                    <div>Historical evidence: {c.total===0?"No historical evidence":c.total<3?"Insufficient":c.total<7?"Very limited":c.total<20?"Limited":"Standard sample"}</div>
-                    {c.components?.map((v,i)=><div key={i}>{["History","Recent form","Standings"][i]}: {metric(v)} · Weight {metric(c.weights?.[i]!=null?100*c.weights[i]:null)}</div>)}
-                    {c.opponentEvidence && <div>Independent opponent non-wins: {c.opponentEvidence.hits}/{c.opponentEvidence.total} · Shared excluded: {c.opponentEvidence.shared} · Source: {c.opponentEvidence.source} · Weight {metric(100*c.opponentEvidence.weight)}</div>}
-                  </div>)}
+                  {card.type === "Double Chance" && r.marketRankingScore != null && <div className="border-t border-white/10 pt-1">
+                    <div>Ranking score: {r.marketRankingScore.toFixed(1)} · 1X2 odds-implied market support: {metric(r.marketSupport)}</div>
+                    {r.selectionReason && !card.eligibilityReasons?.includes(r.selectionReason) && <div>{r.selectionReason}</div>}
+                    {r.components?.map((value, index) => <div key={index}>{["History", "Recent form", "Standings"][index]}: {metric(value)} · Weight {metric(100 * r.weights[index])}</div>)}
+                  </div>}
                 </div>;
               })}
             </div>

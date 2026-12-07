@@ -1,4 +1,7 @@
+import {normalizeFixtureDate as scoringDate} from "../utils/fixtureDate";
 import {fixtureEvidence} from "./teamEvidenceService";
+
+export {normalizeFixtureDate as scoringDate} from "../utils/fixtureDate";
 const norm=v=>String(v??"").trim().toLowerCase().replace(/\s+/g," ");
 export const goalDefaults={minSample:7,minWilson:60,minScoring:1.5};
 const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null;
@@ -7,26 +10,6 @@ export function scoringStats(rows,team){
  const scored=rows.map(m=>norm(m.HOME_TEAM)===name?Number(m.HOME_SCORE):Number(m.AWAY_SCORE));
  const conceded=rows.map(m=>norm(m.HOME_TEAM)===name?Number(m.AWAY_SCORE):Number(m.HOME_SCORE));
  return {total:rows.length,scored:avg(scored),conceded:avg(conceded)};
-}
-// Full dates take precedence; short dates require a valid booking ID anchor.
-export function scoringDate(value,betId){
- const short=String(value??"").trim().match(/^(\d{1,2})-([a-z]{3})$/i);
- if(short){
-  const anchor=String(betId??"").match(/^(\d{4}\/\d{2}\/\d{2})\s*-\s*\d+$/);
-  const booked=anchor?scoringDate(anchor[1]):null;
-  const month=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(short[2].toLowerCase())+1;
-  if(!booked||!month)return null;
-  let year=Number(booked.slice(0,4));
-  const bookedMonth=Number(booked.slice(5,7));
-  if(bookedMonth===12&&month===1)year++;
-  if(bookedMonth===1&&month===12)year--;
-  return scoringDate(`${year}-${month}-${short[1]}`);
- }
- const m=String(value??"").trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/);
- if(!m)return null;
- const iso=m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
- const d=new Date(iso+"T00:00:00Z");
- return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===iso?iso:null;
 }
 export function evaluateOverUnder(matches,bet,wilson,config=goalDefaults){
  const evidence=fixtureEvidence(matches,bet,config.minSample);
@@ -59,8 +42,8 @@ export function evaluateOverUnder(matches,bet,wilson,config=goalDefaults){
   const scoring=directional(estimatedGoals),recentScoring=directional(recentEstimate);
   const leagueScore=leagueRows.length>=20?100*leagueRows.filter(m=>over?m.totalGoals>line:m.totalGoals<line).length/leagueRows.length:null;
   const components={historical:total?historical:null,scoring,recentScoring,leagueScore};
-  const effectiveWeights={historical:0.65+(scoring===null?0.20:0)+(recentScoring===null?0.10:0)+(leagueScore===null?0.05:0),scoring:scoring===null?0:0.20,recentScoring:recentScoring===null?0:0.10,leagueScore:leagueScore===null?0:0.05};
-  const unavailableReasons={historical:total?null:"No unique historical fixtures",scoring:scoring===null?"Both teams require scoring evidence":null,recentScoring:recentScoring===null?(!targetDate?"Fixture date invalid or ambiguous":"At least three prior dated fixtures per team required"):null,leagueScore:leagueScore===null?"At least twenty independent prior league fixtures required":null};
+  const effectiveWeights={historical:total?0.65+(scoring===null?0.20:0)+(recentScoring===null?0.10:0)+(leagueScore===null?0.05:0):0,scoring:scoring===null?0:0.20,recentScoring:recentScoring===null?0:0.10,leagueScore:leagueScore===null?0:0.05};
+  const unavailableReasons={historical:total?null:"No unique historical fixtures",scoring:scoring===null?"Both teams require scoring evidence":null,recentScoring:recentScoring===null?(!targetDate?"Fixture date invalid or ambiguous":"At least three prior dated fixtures per team required"):null,leagueScore:leagueScore===null?(!targetDate?"Fixture date invalid or ambiguous":"At least twenty independent prior league fixtures required"):null};
   // Correlated historical components are not independent observations.
   // Missing contextual components retain the historical baseline.
   const confidence=Math.min(100,(0.65*historical+0.20*(scoring??historical)+0.10*(recentScoring??historical)+0.05*(leagueScore??historical))*(evidence.fallback?0.95:1));

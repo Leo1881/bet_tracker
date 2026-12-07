@@ -61,6 +61,10 @@ export function contextualScore(historical, bet, form={}, side, market, table, s
  if(contextWeight){if(recent!==null)weights[1]+=released*baseWeights[1]/contextWeight;if(standings!==null)weights[2]+=released*baseWeights[2]/contextWeight;}
  else weights[0]+=released;
  const parts=[historical,recent,standings];
- const score=parts.reduce((sum,v,i)=>sum+weights[i]*(v??historical??0),0);
- return {score,parts,weights,historyState,note:" Independent scores: history "+(historical?.toFixed(1)??"unavailable")+", form "+(recent?.toFixed(1)??"unavailable")+", standings "+(standings?.toFixed(1)??"unavailable")+". History evidence: "+historyState+" ("+n+" fixtures); weights "+weights.map(w=>(100*w).toFixed(1)).join("/")+"%."};
+ const effectiveWeights = [...weights];
+ if (recent === null) { effectiveWeights[0] += effectiveWeights[1]; effectiveWeights[1] = 0; }
+ if (standings === null) { effectiveWeights[0] += effectiveWeights[2]; effectiveWeights[2] = 0; }
+ if (historical === null) effectiveWeights[0] = 0;
+ const score=parts.reduce((sum,v,i)=>sum+effectiveWeights[i]*(v??0),0);
+ return {score,parts,weights,effectiveWeights,historyState,note:" Independent scores: history "+(historical?.toFixed(1)??"unavailable")+", form "+(recent?.toFixed(1)??"unavailable")+", standings "+(standings?.toFixed(1)??"unavailable")+". History evidence: "+historyState+" ("+n+" fixtures); weights "+effectiveWeights.map(w=>(100*w).toFixed(1)).join("/")+"%."};
 }

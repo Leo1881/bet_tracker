@@ -57,3 +57,16 @@ test("weak score and reliable sample remain separate",()=>{
  expect(c.outcomeRisk).toBe("High");
  expect(isTicketReady(c)).toBe(false);
 });
+
+test("market rejection, selection threshold and evidence risk keep distinct reasons", () => {
+  const card = assessCandidate({
+    type: "Double Chance",
+    recommendation: {bet: "A or Draw", confidence: 68, totalBets: 7, eligible: true,
+      selectionAllowed: false, selectionReason: "Ranking gap below three points"},
+  }, {...bet, HOME_TEAM_GAMES_PLAYED: null, HOME_TEAM_POSITION_NUMBER: 1, AWAY_TEAM_POSITION_NUMBER: 2, TOTAL_TEAMS_IN_LEAGUE: 20}, {}, true);
+  expect(card.recommendation.eligible).toBe(true);
+  expect(card.stakeEligible).toBe(false);
+  expect(card.rejectionDetails.map(reason => reason.id)).toEqual(["market-ranking", "model-score"]);
+  expect(card.evidenceFactors.map(factor => factor.id)).toEqual(["sample", "standings-missing"]);
+  expect(card.lossRuleNotes).toEqual(["Blacklist warning; no automatic exclusion or score penalty"]);
+});

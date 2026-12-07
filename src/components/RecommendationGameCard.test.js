@@ -1,0 +1,31 @@
+import {render, screen} from "@testing-library/react";
+import RecommendationGameCard from "./RecommendationGameCard";
+
+const match = {match: "Alpha vs Beta", country: "X", league: "Cup"};
+
+test.each([
+  ["Agree", "text-green-300"],
+  ["Compatible selection", "text-teal-300"],
+  ["Different market", "text-sky-300"],
+  ["Disagree", "text-rose-300"],
+  ["Avoid recommended", "text-amber-300"],
+])("renders the %s verdict visually and by name", (category, color) => {
+  render(<RecommendationGameCard rec={{
+    ...match,
+    proposedBetLabel: "Home Win",
+    proposedBetVerdict: {category, agrees: category === "Agree"},
+  }} />);
+  expect(screen.getByText("You: Home Win · " + category)).toHaveClass(color);
+});
+
+test("card distinguishes market eligibility from final selection and shows missing market odds", () => {
+  const candidate = {
+    type: "Double Chance", stakeEligible: false, riskLevel: "Medium", evidenceRisk: "Medium",
+    recommendation: {bet: "Alpha or Draw", eligible: true, totalBets: 8, modelScore: 69},
+    evidenceFactors: [{id: "sample", level: "Medium", reason: "Historical sample: limited"}],
+  };
+  render(<RecommendationGameCard rec={{...match, candidates: [candidate]}} expanded />);
+  expect(screen.getByText("Market eligible · Final selection ineligible · Ticket not ready")).toBeInTheDocument();
+  expect(screen.getByText("Medium evidence risk: Historical sample: limited")).toBeInTheDocument();
+  expect(screen.getByText("Recommended market odds: Not captured")).toBeInTheDocument();
+});

@@ -1,45 +1,131 @@
-import {buildHistoricalMatchHistory} from "./historicalMatchService";
-import {scoringDate} from "./overUnderService";
-const date=m=>scoringDate(m.DATE,m.BET_ID);
-const norm=v=>String(v??"").trim().toLowerCase().replace(/\s+/g," ");
-function outcome(p,m){
- const label=norm(p?.recommendation?.bet),h=norm(m.HOME_TEAM),a=norm(m.AWAY_TEAM);
- if(p?.type==="Straight Win"&&[h,a].includes(label))return {key:"SW",correct:m.outcome===(label===h?"H":"A")};
- if(p?.type==="Double Chance"&&[h+" or draw",a+" or draw"].includes(label))return {key:label===h+" or draw"?"1X":"X2",correct:m.outcome==="D"||m.outcome===(label===h+" or draw"?"H":"A")};
- if(p?.type==="Double Chance 12"&&label==="home or away")return {key:"12",correct:m.outcome!=="D"};
- const t=label.match(/^(over|under) (\d+\.5)$/);
- if(p?.type==="Over/Under"&&t)return {key:label,correct:t[1]==="over"?m.totalGoals>Number(t[2]):m.totalGoals<Number(t[2])};
- return {key:null,correct:null};
+import { buildHistoricalMatchHistory } from "./historicalMatchService";
+import { evaluateFixtureRecommendations } from "./recommendationEngineService";
+import { evaluateRecommendationOutcome } from "./recommendationOutcomeService";
+import { isTicketReady, marketKey } from "./finalSelectionService";
+import { normalizeFixtureDate } from "../utils/fixtureDate";
+
+function summarize(events, candidateRows = false) {
+  const scored = events.filter(event => typeof event.correct === "boolean");
+  const fixtures = new Set(events.map(event => event.fixtureKey)).size;
+  const scoredFixtures = new Set(scored.map(event => event.fixtureKey)).size;
+  const hits = scored.filter(event => event.correct).length;
+  const n = scored.length;
+  const accuracy = n ? hits / n : null;
+  const z = 1.96;
+  let wilson95 = null;
+  // Multiple candidates for a fixture are correlated. A row-level interval would overstate precision.
+  if (n && n === scoredFixtures) {
+    const denominator = 1 + z * z / n;
+    const center = (accuracy + z * z / (2 * n)) / denominator;
+    const margin = z * Math.sqrt(accuracy * (1 - accuracy) / n + z * z / (4 * n * n)) / denominator;
+    wilson95 = [Math.max(0, center - margin), Math.min(1, center + margin)];
+  }
+  return {
+    fixtures, scoredFixtures, selected: n, coverage: fixtures ? scoredFixtures / fixtures : null,
+    accuracy, hits, sampleSize: n, wilson95,
+    ...(candidateRows ? {candidateRows: events.length, correlated: n > scoredFixtures} : {}),
+  };
 }
-function summary(events){
- const scored=events.filter(e=>typeof e.correct==="boolean"),n=scored.length,hits=scored.filter(e=>e.correct).length,p=n?hits/n:null,z=1.96;
- const center=n?(p+z*z/(2*n))/(1+z*z/n):null;
- const margin=n?z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/(1+z*z/n):null;
- return {fixtures:events.length,selected:n,coverage:events.length?n/events.length:null,accuracy:p,hits,sampleSize:n,wilson95:n?[Math.max(0,center-margin),Math.min(1,center+margin)]:null};
+
+function scoreBand(score, width) {
+  if (!Number.isFinite(score) || score < 0 || score > 100) return "Unknown";
+  return String(Math.floor(Math.min(99.999, score) / width) * width);
 }
-const band=(score,width)=>typeof score==="number"&&Number.isFinite(score)&&score>=0&&score<=100?String(Math.floor(Math.min(99.999,score)/width)*width):"Unknown";
-function group(events,key){const groups=new Map();for(const e of events){const k=key(e);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(e);}return Object.fromEntries([...groups].map(([k,v])=>[k,summary(v)]));}
-export function replayRecommendations(rows,predict,{modelVersion,holdoutStart}={}){
- if(!modelVersion||!/^\d{4}-\d{2}-\d{2}$/.test(holdoutStart??"")||scoringDate(holdoutStart)!==holdoutStart)throw Error("Model version and ISO holdout date required");
- const {matches}=buildHistoricalMatchHistory(rows);
- const dated=matches.filter(m=>date(m)).sort((a,b)=>date(a).localeCompare(date(b)));
- const candidateEvents=[],events=[];
- let day=null,prior=[],sameDay=[],explicitCandidateFixtures=0;
- for(const m of dated){
-  const d=date(m);
-  if(d!==day){prior=prior.concat(sameDay);sameDay=[];day=d;}
-  const fixture={DATE:d,COUNTRY:m.COUNTRY,LEAGUE:m.LEAGUE,HOME_TEAM:m.HOME_TEAM,AWAY_TEAM:m.AWAY_TEAM};
-  const prediction=predict(prior.map(p=>({...p})),fixture);
-  const explicit=Array.isArray(prediction?.candidates)||Array.isArray(prediction?.ranked);
-  const pick=explicit?(prediction.selected??prediction.best??null):prediction;
-  const candidates=explicit?(prediction.candidates??prediction.ranked):pick?[pick]:[];
-  if(explicit)explicitCandidateFixtures++;
-  const event=p=>{const r=p?.recommendation,o=outcome(p,m);return {fixtureKey:m.fixtureKey,date:d,modelVersion,holdout:d>=holdoutStart,market:p?.type??null,marketKey:o.key,score:r?.modelScore??r?.confidence??null,risk:p?.riskLevel??null,marketEligible:r?.eligible??null,stakeEligible:p?.stakeEligible??null,correct:o.correct};};
-  const selected=event(pick);if(!pick?.stakeEligible)selected.correct=null;
-  events.push(selected);
-  for(const p of candidates)candidateEvents.push(event(p));
-  sameDay.push(m);
- }
- const holdout=events.filter(e=>e.holdout),ch=candidateEvents.filter(e=>e.holdout);
- return {events,candidateEvents,excludedDates:matches.length-dated.length,development:summary(events.filter(e=>!e.holdout)),holdout:summary(holdout),byMarket:group(holdout,e=>e.market||"None"),byRisk:group(holdout,e=>e.risk||"Unknown"),byScore:group(holdout,e=>band(e.score,10)),candidateHoldout:summary(ch),candidateByMarket:group(ch,e=>e.marketKey||"Unknown"),candidateByMarketScore:group(ch,e=>(e.marketKey||"Unknown")+":"+band(e.score,5)),candidateByEligibility:group(ch,e=>String(e.stakeEligible)),inputAvailability:{historicalResults:true,originalOdds:false,originalStandings:false,originalForm:false,explicitCandidateFixtures,fixtureCount:dated.length,scope:"Historical-only replay; candidate coverage depends on predictor; correlated candidates and selected historical fixtures limit inference."}};
+
+function group(events, key, candidateRows = false) {
+  const groups = new Map();
+  for (const event of events) {
+    const label = key(event);
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(event);
+  }
+  return Object.fromEntries([...groups].map(([label, rows]) => [label, summarize(rows, candidateRows)]));
+}
+
+export function replayRecommendationEngine(rows, options) {
+  return replayRecommendations(rows, evaluateFixtureRecommendations, options);
+}
+
+export function replayRecommendations(rows, predict, {modelVersion, holdoutStart} = {}) {
+  if (!modelVersion || !/^\d{4}-\d{2}-\d{2}$/.test(holdoutStart ?? "") ||
+    normalizeFixtureDate(holdoutStart) !== holdoutStart) {
+    throw Error("Model version and ISO holdout date required");
+  }
+  const {matches, diagnostics} = buildHistoricalMatchHistory(rows);
+  const dated = matches.sort((a, b) => a.normalizedDate.localeCompare(b.normalizedDate));
+  const events = [];
+  const candidateEvents = [];
+  const prior = [];
+  let sameDay = [];
+  let day = null;
+  let explicitCandidateFixtures = 0;
+
+  for (const match of dated) {
+    const date = match.normalizedDate;
+    if (date !== day) {
+      prior.push(...sameDay);
+      sameDay = [];
+      day = date;
+    }
+
+    const {COUNTRY, LEAGUE, HOME_TEAM, AWAY_TEAM} = match;
+    const fixture = {DATE: date, COUNTRY, LEAGUE, HOME_TEAM, AWAY_TEAM};
+    const prediction = predict(prior.map(past => ({...past})), {...fixture});
+    const explicit = Array.isArray(prediction?.candidates) || Array.isArray(prediction?.ranked);
+    const pick = explicit ? prediction.selected ?? prediction.best : prediction;
+    const candidates = explicit ? prediction.candidates ?? prediction.ranked : pick ? [pick] : [];
+    if (explicit) explicitCandidateFixtures++;
+
+    const event = candidate => {
+      const recommendation = candidate?.recommendation;
+      const key = marketKey(candidate ?? {}, fixture)?.replace(/^(Over|Under)/, side => side.toLowerCase()) ?? null;
+      return {
+        fixtureKey: match.fixtureKey, date, modelVersion, holdout: date >= holdoutStart,
+        market: candidate?.type ?? null, marketKey: key, selection: recommendation?.bet ?? null,
+        score: recommendation?.modelScore ?? recommendation?.confidence ?? null,
+        risk: candidate?.riskLevel ?? null, evidenceRisk: candidate?.evidenceRisk ?? null,
+        marketEligible: recommendation?.eligible ?? null, stakeEligible: candidate?.stakeEligible ?? null,
+        ticketReady: isTicketReady(candidate),
+        rejectionIds: candidate?.rejectionDetails?.map(reason => reason.id) ?? [],
+        chosen: Boolean(pick?.stakeEligible && candidate?.type === pick.type &&
+          recommendation?.bet === pick.recommendation?.bet),
+        correct: key ? evaluateRecommendationOutcome(recommendation?.bet, match) : null,
+      };
+    };
+    const selected = event(pick);
+    if (!selected.chosen) selected.correct = null;
+    events.push(selected);
+    candidateEvents.push(...candidates.map(event));
+    sameDay.push({...match, DATE: date});
+  }
+
+  const holdout = events.filter(event => event.holdout);
+  const candidateHoldout = candidateEvents.filter(event => event.holdout);
+  const rejected = candidateHoldout.filter(event => event.stakeEligible === false);
+  const byCandidate = (rows, key) => group(rows, key, true);
+  const market = event => event.marketKey ?? "Unknown";
+  const eligible = event => String(event.stakeEligible);
+  const risk = event => event.risk ?? "Unknown";
+  return {
+    events, candidateEvents, excludedDates: diagnostics.invalidDates.length, diagnostics,
+    development: summarize(events.filter(event => !event.holdout)),
+    holdout: summarize(holdout),
+    byMarket: group(holdout, event => event.market ?? "None"),
+    byRisk: group(holdout, risk),
+    byTicketReadiness: group(holdout, event => String(event.ticketReady)),
+    byScore: group(holdout, event => scoreBand(event.score, 10)),
+    candidateHoldout: summarize(candidateHoldout, true),
+    rejectedHoldout: summarize(rejected, true),
+    rejectedByMarket: byCandidate(rejected, market),
+    candidateByMarket: byCandidate(candidateHoldout, market),
+    candidateByMarketScore: byCandidate(candidateHoldout, event => market(event) + ":" + scoreBand(event.score, 5)),
+    candidateByRisk: byCandidate(candidateHoldout, risk),
+    candidateByEligibility: byCandidate(candidateHoldout, eligible),
+    candidateByMarketEligibility: byCandidate(candidateHoldout, event => market(event) + ":" + eligible(event)),
+    inputAvailability: {
+      historicalResults: dated.length > 0, originalOdds: false, originalStandings: false, originalForm: false,
+      explicitCandidateFixtures, fixtureCount: dated.length,
+      scope: "Historical-results replay on selected betting fixtures. Observed accuracy is descriptive. Candidate rows from the same fixture are correlated.",
+    },
+  };
 }

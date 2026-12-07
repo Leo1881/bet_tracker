@@ -1,7 +1,7 @@
 import {evaluateDoubleChance12} from "./doubleChance12Service";
 import {buildHistoricalMatchHistory} from "./historicalMatchService";
 const bet={HOME_TEAM:"A",AWAY_TEAM:"B",COUNTRY:"X",LEAGUE:"Y"};
-const row=(d,h="A",a="B",hs=1,as=0)=>({DATE:String(d),HOME_TEAM:h,AWAY_TEAM:a,HOME_SCORE:hs,AWAY_SCORE:as,COUNTRY:"X",LEAGUE:"Y"});
+const row=(d,h="A",a="B",hs=1,as=0)=>({DATE: "2026-01-" + String(d).padStart(2, "0"),HOME_TEAM:h,AWAY_TEAM:a,HOME_SCORE:hs,AWAY_SCORE:as,COUNTRY:"X",LEAGUE:"Y"});
 const run=(rows,b=bet,f={})=>evaluateDoubleChance12(buildHistoricalMatchHistory(rows).matches,b,f,(w,n)=>w/n*0.8);
 const seven=Array.from({length:7},(_,i)=>row(i+1));
 test("unique non-draws and direct Wilson input",()=>{const r=run([...seven,seven[0]]);expect(r.sample.total).toBe(7);expect(r.base).toBe(80);expect(r.eligible).toBe(true);});
@@ -34,4 +34,14 @@ test("draw penalty diagnostics preserve the original score and cap",()=>{
  expect(r.adjustment.beforePenalty).toBeCloseTo(85);
  expect(r.adjustment.afterPenalty).toBeCloseTo(85*0.85);
  expect(r.confidence).toBeCloseTo(r.adjustment.afterPenalty);
+});
+
+test("the unique fixture draw rate weights each fixture once in asymmetric samples", () => {
+  const home = Array.from({length: 9}, (_, i) => row(i + 1, "A", "C", 1, 0));
+  const report = run([...home, row(10, "D", "B", 0, 0)]);
+  expect(report.sample).toMatchObject({total: 10, draws: 1, rate: 0.1});
+  expect(report.homeStats.rate).toBe(0);
+  expect(report.awayStats.rate).toBe(1);
+  expect(report.adjustment.signals.some(signal => signal.name === "Away historical draw rate")).toBe(false);
+  expect(report.eligible).toBe(true);
 });

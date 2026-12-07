@@ -1,3 +1,4 @@
+import {normalizeFixtureDate} from "../utils/fixtureDate";
 import { classifyMarketFamily as categorizeMarket } from "./marketClassificationService";
 import { fixtureKey, buildHistoricalMatchHistory } from "./historicalMatchService";
 
@@ -623,14 +624,14 @@ export const getTopTeams = (deduplicatedBets) => {
       .forEach((bet) => {
         const date = bet.DATE ?? bet.date ?? bet.Date;
         const gameKey = fixtureKey({
-          DATE: date,
+          DATE: date, BET_ID: bet.BET_ID ?? bet.bet_id,
           COUNTRY: bet.COUNTRY ?? bet.country,
           LEAGUE: bet.LEAGUE ?? bet.league,
           HOME_TEAM: bet.HOME_TEAM ?? bet.home_team,
           AWAY_TEAM: bet.AWAY_TEAM ?? bet.away_team,
         });
         if (!gameKey) return;
-        const matchDate = new Date(date);
+        const matchDate = new Date(normalizeFixtureDate(date, bet.BET_ID ?? bet.bet_id));
         if (!Number.isFinite(matchDate.getTime())) return;
         if (!gamesMap.has(gameKey)) {
           gamesMap.set(gameKey, { date: matchDate, bets: [] });
@@ -855,12 +856,12 @@ export const getTopTeamsByBestMarket = (
 
       const date = bet.DATE ?? bet.date ?? bet.Date;
       const gameKey = fixtureKey({
-        DATE: date, COUNTRY: country, LEAGUE: league,
+        DATE: date, BET_ID: bet.BET_ID ?? bet.bet_id, COUNTRY: country, LEAGUE: league,
         HOME_TEAM: bet.HOME_TEAM ?? bet.home_team,
         AWAY_TEAM: bet.AWAY_TEAM ?? bet.away_team,
       });
       if (gameKey) {
-        const matchDate = new Date(date);
+        const matchDate = new Date(normalizeFixtureDate(date, bet.BET_ID ?? bet.bet_id));
         if (!o.games.has(gameKey)) {
           o.games.set(gameKey, { date: matchDate, win: false, selections: new Map() });
         }
