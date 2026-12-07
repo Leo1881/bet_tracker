@@ -1,3 +1,4 @@
+import { classifyMarketFamily, extractTotalsSideAndLine } from "./services/marketClassificationService";
 import { contextualScore } from "./services/recentFormService";
 import { opponentHistorySupport } from "./services/straightWinHistoryService";
 import {teamEvidence,preferredTeamSample} from "./services/teamEvidenceService";
@@ -1300,29 +1301,13 @@ function App() {
       ourBet,
     });
 
-    const isWin = (t, s) =>
-      (t.includes("win") && !t.includes("double")) ||
-      (!t.includes("double") &&
-        !t.includes("over") &&
-        !t.includes("under") &&
-        (s.includes("win") || s === "1" || s === "2"));
-    const isDoubleChance = (t, s) =>
-      t.includes("double") ||
-      t.includes("chance") ||
-      /^[12]?x[12]?$/i.test((s || "").replace(/\s/g, "")) ||
-      (s || "") === "1x" ||
-      (s || "") === "x2" ||
-      (s || "") === "12" ||
-      (s || "").includes(" or draw");
+    const isWin = (t) => classifyMarketFamily(t) === "Straight Win";
     const isDoubleChance12 = (t, s) =>
-      (t || "").toLowerCase().includes("12") ||
-      (s || "").trim() === "12" ||
-      /^1\s*2$/.test((s || "").replace(/\s/g, ""));
-    const isOverUnder = (t, s) =>
-      t.includes("over") ||
-      t.includes("under") ||
-      (s || "").includes("over") ||
-      (s || "").includes("under");
+      classifyMarketFamily(t) === "Double Chance" &&
+      (/\b12$/.test(t.trim()) || s.replace(/\s/g, "") === "12");
+    const isDoubleChance = (t, s) =>
+      classifyMarketFamily(t) === "Double Chance" && !isDoubleChance12(t, s);
+    const isOverUnder = (t) => classifyMarketFamily(t) === "Over/Under";
 
     const ourIsAvoid = ourBet === "AVOID";
     const ourIsStraightWin = ourType === "Straight Win";
@@ -1427,15 +1412,12 @@ function App() {
     if (ourIsOverUnder) {
       const ourLine = ourBet.toLowerCase();
       const proposedLine = `${proposedType} ${proposedSelection}`.toLowerCase();
-      const sameLine =
-        (ourLine.includes("over") && proposedLine.includes("over")) ||
-        (ourLine.includes("under") && proposedLine.includes("under"));
-      const proposedNum = (proposedSelection.match(/[\d.]+/) || [])[0];
-      const ourNum = (ourBet.match(/[\d.]+/) || [])[0];
-      const agrees =
-        isOverUnder(proposedType, proposedSelection) &&
-        sameLine &&
-        (ourNum === proposedNum || !ourNum || !proposedNum);
+      const ours = extractTotalsSideAndLine({ BET_SELECTION: ourBet });
+      const proposed = extractTotalsSideAndLine({ BET_TYPE: proposedType, BET_SELECTION: proposedSelection });
+      const sameLine = !!ours && !!proposed && ours.side === proposed.side;
+      const proposedNum = proposed?.line;
+      const ourNum = ours?.line;
+      const agrees = isOverUnder(proposedType) && sameLine && ourNum === proposedNum;
 
       if (!agrees) {
         debugVerdictLog("Verdict: DISAGREE (Over/Under)", {
