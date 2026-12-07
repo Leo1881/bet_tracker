@@ -20,14 +20,16 @@ const SHEETS_CONFIG = {
 };
 
 // Helper function to fetch data from Google Sheets
-const fetchFromGoogleSheets = async (range) => {
+const fetchFromGoogleSheets = async (range, strict = false) => {
   try {
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_CONFIG.spreadsheetId}/values/${range}?key=${SHEETS_CONFIG.apiKey}`;
-    const response = await fetch(url);
+    const response = await fetch(url, strict ? { cache: "no-store" } : undefined);
+    if (!response.ok) throw new Error(`Google Sheets HTTP ${response.status}`);
     const data = await response.json();
     return data.values || [];
   } catch (error) {
     console.error(`Error fetching data from Google Sheets ${range}:`, error);
+    if (strict) throw error;
     return [];
   }
 };
@@ -155,42 +157,9 @@ export const fetchBlacklistedTeams = async () => {
 };
 
 export const fetchNewBets = async () => {
-  // For now, prioritize Google Sheets to get it working
-  try {
-    console.log("Fetching new bets from Google Sheets...");
-    const sheetsData = await fetchFromGoogleSheets(
-      SHEETS_CONFIG.ranges.newBets
-    );
-    const convertedData = convertSheetsDataToBets(sheetsData);
-    console.log(
-      "Successfully fetched new bets from Google Sheets:",
-      convertedData.length
-    );
-    return convertedData;
-  } catch (error) {
-    console.error("Error fetching new bets from Google Sheets:", error);
-
-    // Fallback to local server if Google Sheets fails
-    try {
-      console.log("Google Sheets failed, trying local server...");
-      const response = await fetch(NEW_BETS_URL);
-
-      if (response.ok) {
-        const data = await response.json();
-        console.log(
-          "Successfully fetched new bets from database:",
-          data.length
-        );
-        return data;
-      }
-    } catch (dbError) {
-      console.log("Local server also unavailable");
-    }
-
-    // Return empty array instead of throwing error
-    console.log("No data sources available, returning empty array");
-    return [];
-  }
+  // Never fall back to potentially stale database input for recommendation runs.
+  const sheetsData = await fetchFromGoogleSheets(SHEETS_CONFIG.ranges.newBets, true);
+  return convertSheetsDataToBets(sheetsData);
 };
 
 export const fetchTeamNotes = async () => {
