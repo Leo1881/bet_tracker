@@ -535,7 +535,13 @@ function RecommendationGameCard({
                   {[...new Set(card.eligibilityReasons || [])].map((reason,j)=><div key={j} className="text-rose-300">{reason}</div>)}
                   {[...new Set(card.lossRuleNotes || [])].filter(reason => !(card.eligibilityReasons || []).includes(reason) && !(card.evidenceFactors || []).some(f => `${f.level} evidence risk: ${f.reason}` === reason)).map((reason,j)=><div key={j} className="text-amber-200">{reason}</div>)}
                   {r.reasoning && !(card.eligibilityReasons || []).includes(r.reasoning) && <p>{r.reasoning}</p>}
-                  {card.type==="Double Chance" && r.alternatives?.map(c=><div key={c.side} className="border-t border-white/10 pt-1">{c.team}: {c.unbeaten}/{c.total} unbeaten · Wilson lower bound {metric(c.total > 0 ? c.base : null)} · Score {metric(c.confidence)} · {c.eligible?"Minimum candidate sample met":"Minimum candidate sample not met"} · {c.evidenceSource ?? "Source not recorded"}</div>)}
+                  {card.type==="Double Chance" && r.selectionDiagnostics && <div className="border-t border-white/10 pt-1">Eligible candidates: {r.selectionDiagnostics.eligibleCount} · {r.selectionDiagnostics.separationBypassed ? "Ranking separation bypassed: only one candidate meets minimum sample" : r.selectionDiagnostics.rankGap != null ? "Ranking gap: "+r.selectionDiagnostics.rankGap.toFixed(1)+" (minimum "+r.selectionDiagnostics.minimumGap+")" : "No eligible candidates"}</div>}
+                  {card.type==="Double Chance" && r.alternatives?.map(c=><div key={c.side} className="border-t border-white/10 pt-1">
+                    <div>{c.team}: {c.unbeaten}/{c.total} unbeaten · Wilson lower bound {metric(c.total > 0 ? c.base : null)} · Score {metric(c.confidence)} · {c.eligible?"Minimum candidate sample met":"Excluded: minimum 3 fixtures not met"} · {c.evidenceSource ?? "Source not recorded"}</div>
+                    <div>Historical evidence: {c.total===0?"None (context-only score)":c.total<7?"Very limited":c.total<20?"Limited":"Standard sample"}</div>
+                    {c.components?.map((v,i)=><div key={i}>{["History","Recent form","Standings"][i]}: {metric(v)} · Weight {metric(c.weights?.[i]!=null?100*c.weights[i]:null)}</div>)}
+                    {c.opponentEvidence && <div>Independent opponent non-wins: {c.opponentEvidence.hits}/{c.opponentEvidence.total} · Shared excluded: {c.opponentEvidence.shared} · Source: {c.opponentEvidence.source} · Weight {metric(100*c.opponentEvidence.weight)}</div>}
+                  </div>)}
                 </div>;
               })}
             </div>
