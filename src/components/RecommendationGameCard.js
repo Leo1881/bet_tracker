@@ -423,7 +423,7 @@ function RecommendationGameCard({
                 title={rec.proposedBetVerdict.reason || ""}
               >
                 You: {rec.proposedBetLabel || "—"} ·{" "}
-                {rec.proposedBetVerdict.agrees ? "Agree" : "Disagree"}
+                {rec.proposedBetVerdict.category ?? (rec.proposedBetVerdict.agrees ? "Agree" : "Disagree")}
               </span>
             )}
           </div>
