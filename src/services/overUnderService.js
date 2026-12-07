@@ -36,13 +36,15 @@ export function evaluateOverUnder(matches,bet,wilson,config=goalDefaults){
   const directional=estimate=>estimate===null?null:Math.max(0,Math.min(100,50+25*(over?1:-1)*(estimate-line)));
   const scoring=directional(estimatedGoals),recentScoring=directional(recentEstimate);
   const leagueScore=leagueRows.length>=20?100*leagueRows.filter(m=>over?m.totalGoals>line:m.totalGoals<line).length/leagueRows.length:null;
-  const components={historical,scoring,recentScoring,leagueScore};
+  const components={historical:total?historical:null,scoring,recentScoring,leagueScore};
+  const effectiveWeights={historical:0.65+(scoring===null?0.20:0)+(recentScoring===null?0.10:0)+(leagueScore===null?0.05:0),scoring:scoring===null?0:0.20,recentScoring:recentScoring===null?0:0.10,leagueScore:leagueScore===null?0:0.05};
+  const unavailableReasons={historical:total?null:"No unique historical fixtures",scoring:scoring===null?"Both teams require scoring evidence":null,recentScoring:recentScoring===null?(!/^\d{4}-\d{2}-\d{2}$/.test(String(bet.DATE))?"Fixture date not ISO normalized":"At least three prior dated fixtures per team required"):null,leagueScore:leagueScore===null?"At least twenty independent prior league fixtures required":null};
   // Correlated historical components are not independent observations.
   // Missing contextual components retain the historical baseline.
   const confidence=Math.min(100,(0.65*historical+0.20*(scoring??historical)+0.10*(recentScoring??historical)+0.05*(leagueScore??historical))*(evidence.fallback?0.95:1));
   const detail="; scores: "+Object.entries(components).map(([k,v])=>k+" "+(v===null?"unavailable":v.toFixed(1))).join(", ");
   const eligible=!blocked&&!missing&&total>=config.minSample&&base>=config.minWilson;
-  return {components,leagueSample:leagueRows.length,oneSidedScoring:oneSided,evidenceSource:`Home: ${evidence.home.source}; away: ${evidence.away.source}`,bet:direction+" "+line,line,direction,hits,successRate,wilsonWinRate:base,confidence,eligible,mandatoryRejected:blocked,value:null,reason:(blocked?"Both teams average below 1.5 goals scored":missing?"No team scoring evidence":total<config.minSample?"Insufficient unique fixtures":base<config.minWilson?"Wilson below threshold":oneSided?"Eligible; one-sided scoring evidence":evidence.fallback?"Eligible; cross-competition evidence":"Eligible")+detail};
+  return {components,effectiveWeights,unavailableReasons,scoringSamples:{home:home.total,away:away.total,recentHome:hr.total,recentAway:ar.total},fallbackMultiplier:evidence.fallback?0.95:1,leagueSample:leagueRows.length,oneSidedScoring:oneSided,evidenceSource:`Home: ${evidence.home.source}; away: ${evidence.away.source}`,bet:direction+" "+line,line,direction,hits,successRate,wilsonWinRate:total?base:null,confidence,eligible,mandatoryRejected:blocked,value:null,reason:(blocked?"Both teams average below 1.5 goals scored":missing?"No team scoring evidence":total<config.minSample?"Insufficient unique fixtures":base<config.minWilson?"Wilson below threshold":oneSided?"Eligible; one-sided scoring evidence":evidence.fallback?"Eligible; cross-competition evidence":"Eligible")+detail};
  }));
  const selected=candidates.filter(c=>c.eligible).sort((a,b)=>b.confidence-a.confidence)[0]||null;
  return {selected,candidates,total,avgGoals,home,away,homeVenue,awayVenue,estimatedGoals,recentEstimate};
