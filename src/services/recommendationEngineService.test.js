@@ -52,3 +52,38 @@ test("an upstream Avoid rejects every candidate without erasing the evidence", (
   const home = ranked.find(candidate => candidate.type === "Straight Win" && candidate.teamForBet === "A");
   expect(home.recommendation.historicalSuccessRate).toBe(100);
 });
+
+test("blacklist warnings follow the selected team or the fixture for two-team markets", () => {
+  const {ranked} = evaluateFixtureRecommendations(buildHistoricalMatchHistory(twenty).matches, fixture, team => team === "A");
+  expect(ranked).toHaveLength(13);
+  for (const card of ranked) {
+    const warning = card.informationalWarnings.find(item => item.id === "blacklist");
+    const expected = card.teamForBet === "B" ? undefined :
+      card.teamForBet ? "Blacklist applies to the selected team, A" : "Blacklist applies to a team in this two-team market";
+    expect(warning?.reason).toBe(expected);
+    expect(card.rejectionDetails.map(reason => reason.id)).not.toContain("blacklist");
+  }
+});
+
+test("totals report independent gate failures without repeating the model breakdown", () => {
+  const {ranked} = evaluate([result(1, "A", "B", 0, 0)]);
+  const over = ranked.find(card => card.marketKey === "Over 1.5");
+  expect(over.marketReasons.map(reason => reason.id)).toEqual(["over-15-scoring", "historical-minimum", "wilson-minimum"]);
+  expect(over.selectionRejections.map(reason => reason.id)).toEqual(["model-score"]);
+  expect(over.eligibilityReasons.join(" ")).not.toContain("scores:");
+});
+
+test("contextual form and standings do not bypass historical or final selection gates", () => {
+  const standings = {TOTAL_TEAMS_IN_LEAGUE: 10, HOME_TEAM_POSITION_NUMBER: 2, AWAY_TEAM_POSITION_NUMBER: 7,
+    HOME_TEAM_GAMES_PLAYED: 10, AWAY_TEAM_GAMES_PLAYED: 10, HOME_TEAM_POINTS_FROM_TOP: 2,
+    AWAY_TEAM_POINTS_FROM_TOP: 12, HOME_TEAM_POINTS_FROM_BOTTOM: 15, AWAY_TEAM_POINTS_FROM_BOTTOM: 5};
+  const awayHistory = Array.from({length: 10}, (_, index) => result(index + 1, "C", "B", 2, 0));
+  const {ranked} = evaluate(awayHistory, {...fixture,...standings,ODDS1: 1.2,LAST_5_WINS_HOME: 5});
+  for (const kind of ["SW", "1X"]) {
+    const card = ranked.find(item => item.marketKey === kind && item.teamForBet === "A");
+    expect(card.recommendation).toMatchObject({scoreEvidence: "Context-only", eligible: false,
+      opponentEvidence: {weight: 0.15, historyWeight: 0, effectiveWeight: 0}});
+    expect(card.recommendation.modelScore).toBeGreaterThan(70);
+    expect(card.stakeEligible).toBe(false);
+  }
+});

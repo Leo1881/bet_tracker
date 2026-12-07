@@ -29,3 +29,18 @@ test("card distinguishes market eligibility from final selection and shows missi
   expect(screen.getByText("Medium evidence risk: Historical sample: limited")).toBeInTheDocument();
   expect(screen.getByText("Recommended market odds: Not captured")).toBeInTheDocument();
 });
+
+test("labels a context-only score without suggesting historical support", () => {
+  const rec = {
+    ...match,
+    candidates: [{
+      type: "Double Chance", stakeEligible: false,
+      recommendation: {bet: "Alpha or Draw", eligible: false, totalBets: 0,
+        scoreEvidence: "Context-only", modelScore: 96.9,
+        opponentEvidence: {hits: 4, total: 7, shared: 0, weight: 0.15, historyWeight: 0, effectiveWeight: 0}},
+    }],
+  };
+  render(<RecommendationGameCard rec={rec} expanded />);
+  expect(screen.getByText("Context-only model score (uncalibrated): 96.9")).toBeInTheDocument();
+  expect(screen.getByText("Available opponent evidence is unused in the final model score.")).toBeInTheDocument();
+});

@@ -18,3 +18,14 @@ export function fixtureEvidence(matches,bet,min=7){
  const chosen=new Set([...home.rows,...away.rows]);
  return {home,away,combined:matches.filter(m=>chosen.has(m)),fallback:home.fallback||away.fallback};
 }
+
+export function fixtureCoverage(home, away) {
+  const awayFixtures = new Set(away);
+  const shared = home.filter(match => awayFixtures.has(match)).length;
+  return {
+    home: home.length, away: away.length, shared,
+    unique: home.length + away.length - shared,
+    homeOnly: home.length - shared, awayOnly: away.length - shared,
+    oneSided: Boolean(home.length) !== Boolean(away.length),
+  };
+}

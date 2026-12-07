@@ -60,7 +60,8 @@ function analyzeStraightWin(bet, form, matches) {
       winRate: team.successRate, wilsonWinRate: team.wilsonLowerBound, totalBets: team.total,
       teamStatistics: statistics.map(({history, context, ...stats}) => stats),
       evidenceSource: team.source, opponentEvidence: team.history.evidence,
-      modelComponents: team.context.parts, modelWeights: team.context.effectiveWeights,
+      modelComponents: fallback ? [null, null, 45] : team.context.parts,
+      modelWeights: fallback ? [0, 0, 1] : team.context.effectiveWeights,
       reasoning: statistics.map(t =>
         `${t.team}: ${t.wins}/${t.total} wins, historical success ${historicalRate(t.successRate)}, historical Wilson lower bound ${historicalRate(t.wilsonLowerBound)}`
       ).join(". ") + "." + team.context.note + team.history.note,
@@ -114,6 +115,7 @@ function analyzeDoubleChance12(matches, bet, form) {
     wilsonWinRate: a.sample.total ? a.base : null,
     totalBets: a.sample.total,
     dc12Evidence: a,
+    marketReasons: a.marketReasons,
     reason: a.reason,
     reasoning: `${a.reason}. Draw rate ${pct(a.sample.rate)} from ${a.sample.total} ${a.source}; home ${pct(a.homeStats.rate)}, away ${pct(a.awayStats.rate)}, venue ${pct(a.venueStats.rate)}, recent ${pct(a.recentRate)}, odds-implied ${pct(a.impliedDraw)}. Standings (context only): ${a.standings}.`,
   };
@@ -259,6 +261,7 @@ export function evaluateFixtureRecommendations(history, bet, isTeamBlacklisted =
       isTeamBlacklisted(homeTeam) || isTeamBlacklisted(awayTeam);
     const recommendation = blocked ? {
       ...option.recommendation, eligible: false, reason: bet.recommendation, selectionReason: bet.recommendation,
+      marketReasons: [{id: "upstream-avoid", reason: bet.recommendation}],
     } : option.recommendation;
     return assessCandidate({...option, recommendation, teamForBet}, bet, recentFormData, blacklisted);
   });

@@ -20,6 +20,15 @@ export function marketKey(option,bet){
 const validOdds=v=>Number.isFinite(Number(v))&&Number(v)>1?Number(v):null;
 export function assessCandidate(option,bet,form={},blacklisted=false,config=selectionDefaults){
  const r=recommendationEvidence(option.recommendation), reasons=[], warnings=[];
+ const historyWeight=r.modelWeights?.[0]??(option.type==="Double Chance"?r.weights?.[0]:r.effectiveWeights?.historical);
+ const contextWeights=r.modelWeights??(option.type==="Double Chance"?r.weights:Object.values(r.effectiveWeights??{}));
+ const scoreEvidence=historyWeight===0&&contextWeights.some(weight=>weight>0)?"Context-only":
+   (r.totalBets??r.totalGames??0)>0 ? ((r.totalBets??r.totalGames)<20?"Historically supported with limited evidence":"Historically supported") : null;
+ const opponent=r.opponentEvidence?{
+   ...r.opponentEvidence,
+   historyWeight:historyWeight??0,
+   effectiveWeight:r.opponentEvidence.weight*(historyWeight??0)*(r.fallbackMultiplier??1),
+ }:null;
  const key=marketKey(option,bet);
  const configured=config.marketThresholds?.[key]??(config.minScore!==selectionDefaults.minScore?config.minScore:marketThresholds[key])??config.minScore??70;
  const minimumScore=typeof configured==="number"&&Number.isFinite(configured)&&configured>=0&&configured<=100?configured:70;
@@ -45,14 +54,27 @@ export function assessCandidate(option,bet,form={},blacklisted=false,config=sele
  if(standingsRequired&&missingStandings)addEvidence("standings-missing","High","Missing games played for one or both teams");
  else if(missingStandings)addEvidence("standings-missing","Medium","Missing supporting standings");
  if(previousForm)addEvidence("previous-form","High","Previous-season form");
- if(oneSided)addEvidence("one-sided-scoring","High","One-sided scoring history");
+ if(oneSided)addEvidence("one-sided-scoring","High",r.coverage
+   ? `One-sided scoring history: ${r.coverage.home===0?"home":"away"} team has no fixtures` : "One-sided scoring history");
  if(crossCompetition)addEvidence("cross-competition","Medium","Cross-competition historical evidence");
  if(standingsRequired&&maturity!==null&&maturity<1)addEvidence("early-season","Medium","Early-season standings");
  if(standingsRequired&&invalidTable)addEvidence("standings-quality","Medium","Incomplete or inconsistent standings context");
- const evidenceRisk=evidenceFactors.some(f=>f.level==="High")?"High":evidenceFactors.length?"Medium":"Low";
+ const coverage=r.coverage??r.dc12Evidence?.composition??opponent?.coverage;
+ if(coverage?.oneSided&&!oneSided)addEvidence("one-sided-team","Diagnostic",
+   `One-sided team history: ${coverage.home===0?"home":"away"} team has no fixtures`);
+ if(coverage?.leagueFallback)addEvidence("league-fallback","Diagnostic","Historical baseline uses league fallback fixtures");
+ if(coverage?.home>0&&coverage?.away>0&&coverage.homeOnly!==coverage.awayOnly){
+   const pct=count=>(100*count/coverage.unique).toFixed(1);
+   addEvidence("team-imbalance","Diagnostic",
+     `Uneven team coverage: home-only ${coverage.homeOnly}/${coverage.unique} (${pct(coverage.homeOnly)}%), away-only ${coverage.awayOnly}/${coverage.unique} (${pct(coverage.awayOnly)}%), shared ${coverage.shared}`);
+ }
+ if(opponent?.effectiveWeight>0&&/cross.competition/i.test(opponent.source))
+   addEvidence("opponent-cross-competition","Medium","Applied independent opponent history comes from another competition");
+ const evidenceRisk=evidenceFactors.some(f=>f.level==="High")?"High":evidenceFactors.some(f=>f.level==="Medium")?"Medium":"Low";
  const outcomeRisk=r.modelScore<70?"High":r.modelScore<85?"Medium":"Low";
  const reject = (id, reason) => reasons.push({id, reason});
- if(!r.eligible)reject("market",r.selectionReason||r.reason||r.reasoning||"Market not eligible");
+ const marketReasons=r.eligible?[]:r.marketReasons?.length?r.marketReasons:
+   [{id:"market",reason:r.selectionReason||r.reason||r.reasoning||"Market not eligible"}];
  if(r.eligible && r.selectionAllowed===false)reject("market-ranking",r.selectionReason);
  if(r.modelScore<minimumScore)reject("model-score",`Model score below minimum (${minimumScore}) for ${key??option.type}`);
  if(blacklisted)warnings.push("Blacklist warning; no automatic exclusion or score penalty");
@@ -65,9 +87,11 @@ export function assessCandidate(option,bet,form={},blacklisted=false,config=sele
  const trap=side&&table.strong&&table.favored===side&&price!==null&&price>=config.longOdds&&favoredWins>=oppWins&&form.formSource!=="previous_season"&&maturity===1?{isTrap:true,message:"Standings and recent form favor this team but win odds are relatively long; unvalidated discrepancy warning"}:null;
  if(trap)warnings.push(trap.message);
  const score=r.modelScore;
- const eligible=reasons.length===0;
+ const eligible=marketReasons.length===0&&reasons.length===0;
+ const rejectionDetails=[...marketReasons,...reasons];
+ const informationalWarnings=warnings.map(reason=>reason===trap?.message?{id:"odds-discrepancy",reason}:{id:"blacklist",reason:option.teamForBet?`Blacklist applies to the selected team, ${option.teamForBet}`:"Blacklist applies to a team in this two-team market"});
  const riskLevel=outcomeRisk==="High"||evidenceRisk==="High"?"High":outcomeRisk==="Medium"||evidenceRisk==="Medium"?"Medium":"Low";
- return {...option,marketKey:key,minimumScore,recommendation:{...r,confidence:score},riskLevel,evidenceRisk,evidenceFactors,outcomeRisk,adjustedScore:eligible?score:0,bestBetScore:eligible?score:0,stakeEligible:eligible,rejectionDetails:reasons,eligibilityReasons:reasons.map(item=>item.reason),lossRuleNotes:warnings,oddsTrapWarning:trap,actualMarketOdds:option.type==="Straight Win"?price:null};
+ return {...option,marketKey:key,minimumScore,recommendation:{...r,confidence:score,scoreEvidence,opponentEvidence:opponent},riskLevel,evidenceRisk,evidenceFactors,outcomeRisk,adjustedScore:eligible?score:0,bestBetScore:eligible?score:0,stakeEligible:eligible,marketReasons,selectionRejections:reasons,informationalWarnings,rejectionDetails,eligibilityReasons:rejectionDetails.map(item=>item.reason),lossRuleNotes:warnings,oddsTrapWarning:trap,actualMarketOdds:option.type==="Straight Win"?price:null};
 }
 export function selectBest(cards){
  const ranked=[...cards].sort((a,b)=>Number(b.stakeEligible)-Number(a.stakeEligible)||b.adjustedScore-a.adjustedScore||b.recommendation.modelScore-a.recommendation.modelScore);
@@ -76,4 +100,14 @@ export function selectBest(cards){
  return {ranked,best};
 }
 export function isTicketReady(card){return card?.stakeEligible===true&&card.riskLevel!=="High"&&!card.oddsTrapWarning?.isTrap&&card.recommendation?.confidence>=(card.minimumScore??70);}
+export function ticketReadinessReasons(card) {
+ if(isTicketReady(card))return [];
+ const reasons=[];
+ if(!card?.stakeEligible)reasons.push({id:"final-selection",reason:"Final selection requirements are unmet"});
+ if(card?.riskLevel==="High")reasons.push({id:"overall-risk",reason:"Overall Risk is High"});
+ if(card?.oddsTrapWarning?.isTrap)reasons.push({id:"odds-discrepancy",reason:"Odds discrepancy blocks ticket readiness"});
+ if(card?.stakeEligible&&!(card.recommendation?.confidence>=(card.minimumScore??70)))
+   reasons.push({id:"ticket-score",reason:"Model score is below the ticket minimum"});
+ return reasons;
+}
 export function combinedTicketProbability(cards){const p=cards.map(c=>c.recommendation?.estimatedProbability);return p.length&&p.every(v=>typeof v==="number"&&v>=0&&v<=1)?p.reduce((a,b)=>a*b,1):null;}

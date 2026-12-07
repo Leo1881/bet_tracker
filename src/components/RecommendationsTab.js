@@ -982,26 +982,16 @@ const RecommendationsTab = ({
       </h3>
       <div className="text-gray-300 mb-6">
         <p>
-          Betting recommendations ranked by risk-adjusted confidence scores.
-          Each match shows:
+          The engine assesses all 13 market candidates per fixture. Details show uncalibrated model scores,
+          historical success rates and historical Wilson lower bounds separately. Evidence Risk describes
+          the support behind a candidate, and Overall Risk combines that assessment with score-based risk.
         </p>
-        <ul className="list-disc list-inside mt-2 space-y-1">
-          <li>
-            <span className="text-purple-300">⭐ BEST BET</span> - Optimal bet considering team-specific performance, confidence, odds value, and risk
-          </li>
-          <li>
-            <span className="text-yellow-300">🥇 PRIMARY</span> - Best bet with
-            highest confidence
-          </li>
-          <li>
-            <span className="text-gray-300">🥈 SECONDARY</span> - Second best
-            option
-          </li>
-          <li>
-            <span className="text-orange-300">🥉 TERTIARY</span> - Third option
-            or AVOID if low confidence
-          </li>
-        </ul>
+        <p className="mt-2">
+          Market eligibility, final selection eligibility and ticket readiness use separate checks.
+          The highest-scoring eligible candidate is selected, or the fixture returns AVOID.
+          Odds follow market-specific rules. Odds-implied support reflects market prices and is uncalibrated. Missing
+          recommended-market odds are shown as Not captured.
+        </p>
         <p className="mt-2">
           Run &quot;Fetch &amp; Analyze New Bets&quot; in the Bet Analysis tab to generate
           recommendations.

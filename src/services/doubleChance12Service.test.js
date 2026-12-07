@@ -45,3 +45,19 @@ test("the unique fixture draw rate weights each fixture once in asymmetric sampl
   expect(report.adjustment.signals.some(signal => signal.name === "Away historical draw rate")).toBe(false);
   expect(report.eligible).toBe(true);
 });
+
+test("draw diagnostics expose available, zero and excluded signals without changing the penalty", () => {
+  const home = Array.from({length: 9}, (_, i) => row(i + 1, "A", "C", 1, 0));
+  const report = run([...home, row(10, "D", "B", 0, 0)], bet, {homeSequence: ["D", "D", "D"]});
+  const indicators = report.adjustment.indicators;
+  expect(indicators).toHaveLength(6);
+  expect(indicators[0]).toMatchObject({rate: 0.1, sample: 10, qualifies: false});
+  expect(indicators[1]).toMatchObject({rate: 0, sample: 9, qualifies: true});
+  expect(indicators[2]).toMatchObject({rate: 1, sample: 1, qualifies: false, exclusion: expect.any(String)});
+  expect(indicators[4]).toMatchObject({rate: 1, qualifies: true, dominant: true});
+  expect(indicators[5]).toMatchObject({rate: null, qualifies: false});
+  expect(report.adjustment.penalty).toBe(0.15);
+  expect(report.adjustment.afterPenalty).toBeCloseTo(report.adjustment.afterDrawPenalty * report.adjustment.fallbackMultiplier);
+  expect(run(seven.map(fixture => ({...fixture, LEAGUE: "Other"}))).adjustment.fallbackMultiplier).toBe(0.95);
+  expect(run(home).adjustment.indicators[2]).toMatchObject({rate: null, sample: 0, qualifies: false});
+});

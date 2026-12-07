@@ -1,4 +1,4 @@
-import {fixtureEvidence} from "./teamEvidenceService";
+import {fixtureCoverage, fixtureEvidence} from "./teamEvidenceService";
 import { assessStandings } from "./standingsService";
 const norm=v=>String(v??"").trim().toLowerCase().replace(/\s+/g," ");
 export const dc12Defaults={minSample:7,maxDrawRate:0.2};
@@ -17,9 +17,10 @@ export function evaluateDoubleChance12(matches,bet,form,wilson,config=dc12Defaul
   let n=0,w=0,d=0;
   seq.slice(0,5).forEach((raw,i)=>{const r=norm(raw);if(["w","d","l"].includes(r)){n++;w+=1-i*0.1;if(r==="d")d+=1-i*0.1;}});
   if(!n){n=(form?.[side+"Wins"]||0)+(form?.[side+"Draws"]||0)+(form?.[side+"Losses"]||0);w=n;d=form?.[side+"Draws"]||0;}
-  return n>=3?d/w:null;
+  return {count:n, rate:n>=3?d/w:null};
  };
- const recentRates=[recent("home"),recent("away")].filter(v=>v!==null);
+ const recentSamples=[recent("home"),recent("away")];
+ const recentRates=recentSamples.map(item=>item.rate).filter(v=>v!==null);
  const recentRate=recentRates.length?recentRates.reduce((a,b)=>a+b,0)/recentRates.length:null;
  const odds=[bet.ODDS1,bet.ODDSX,bet.ODDS2].map(Number);
  const impliedDraw=odds.every(p=>Number.isFinite(p)&&p>1)?(1/odds[1])/odds.reduce((s,p)=>s+1/p,0):null;
@@ -33,10 +34,33 @@ export function evaluateDoubleChance12(matches,bet,form,wilson,config=dc12Defaul
  const beforePenalty=0.75*base+0.25*(sample.total?100*(sample.total-sample.draws)/sample.total:0);
  const fallbackMultiplier=evidence.fallback&&source!=="selected league fixtures"?0.95:1;
  const confidence=Math.max(0,beforePenalty*(1-penalty)*fallbackMultiplier);
- const awaySet=new Set(away);
- const shared=home.filter(m=>awaySet.has(m)).length;
- const composition={home:home.length,away:away.length,shared,unique:combined.length,homeOnly:home.length-shared,awayOnly:away.length-shared,oneSided:!home.length!==!away.length,leagueFallback:source==="selected league fixtures"};
- const adjustment={signals,dominant:excess>0?signals.filter(s=>Math.abs(s.rate-sample.rate-excess)<1e-10).map(s=>s.name):[],penalty,beforePenalty,afterPenalty:confidence,fallbackMultiplier};
+ const composition={...fixtureCoverage(home,away),leagueFallback:source==="selected league fixtures"};
+ const dominant=excess>0?signals.filter(s=>Math.abs(s.rate-sample.rate-excess)<1e-10).map(s=>s.name):[];
+ const historicalIndicator = (name, data) => ({
+  name, rate:data.rate, sample:data.total,
+  exclusion:data.total<config.minSample ? `Requires at least ${config.minSample} fixtures` : null,
+ });
+ const indicators=[
+  {name:"Combined historical draw rate", rate:sample.rate, sample:sample.total,
+   role:composition.leagueFallback ? "Baseline from league fallback" : "Baseline from unique team fixtures"},
+  historicalIndicator("Home historical draw rate",homeStats),
+  historicalIndicator("Away historical draw rate",awayStats),
+  historicalIndicator("Venue historical draw rate",venueStats),
+  {name:"Recent form draw rate", rate:recentRate,
+   sample:recentSamples.map((item,i)=>`${i===0?"home":"away"} ${item.count}${item.rate===null?" (excluded)":""}`).join(", "),
+   exclusion:recentRate===null ? "Requires at least three results for a team" : null},
+  {name:"Odds-implied draw rate", rate:impliedDraw,
+   exclusion:impliedDraw===null ? "Requires valid home, draw and away odds" : null},
+ ].map(indicator=>({
+  ...indicator,
+  qualifies:signals.some(signal=>signal.name===indicator.name),
+  dominant:dominant.includes(indicator.name),
+ }));
+ const adjustment={signals,indicators,dominant,penalty,beforePenalty,afterDrawPenalty:beforePenalty*(1-penalty),afterPenalty:confidence,fallbackMultiplier};
  const eligible=sample.total>=config.minSample&&sample.rate<config.maxDrawRate;
- return {eligible,confidence:eligible?confidence:0,base,sample,source,composition,adjustment,homeStats,awayStats,venueStats,recentRate,impliedDraw,standings:standings.reason,reason:sample.total<config.minSample?"Insufficient unique score data":!eligible?"Historical draw rate meets or exceeds rejection threshold":"Historical draw rate below threshold"};
+ const marketReasons=[
+  ...(sample.total<config.minSample ? [{id:"historical-minimum",reason:`Requires at least ${config.minSample} unique fixtures`}] : []),
+  ...(sample.rate!==null&&sample.rate>=config.maxDrawRate ? [{id:"draw-rate",reason:`Historical draw rate must be below ${100*config.maxDrawRate}%`}] : []),
+ ];
+ return {eligible,confidence:eligible?confidence:0,base,sample,source,composition,adjustment,homeStats,awayStats,venueStats,recentRate,impliedDraw,standings:standings.reason,marketReasons,reason:sample.total<config.minSample?"Insufficient unique score data":!eligible?"Historical draw rate meets or exceeds rejection threshold":"Historical draw rate below threshold"};
 }

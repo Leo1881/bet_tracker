@@ -70,3 +70,54 @@ test("market rejection, selection threshold and evidence risk keep distinct reas
   expect(card.evidenceFactors.map(factor => factor.id)).toEqual(["sample", "standings-missing"]);
   expect(card.lossRuleNotes).toEqual(["Blacklist warning; no automatic exclusion or score penalty"]);
 });
+
+test("one-sided DC12 and league fallback are diagnostics pending a severity policy", () => {
+  const choose = composition => assessCandidate({
+    type: "Double Chance 12",
+    recommendation: {bet: "Home or Away", confidence: 90, totalBets: 39, dc12Evidence: {composition}},
+  }, bet);
+  const cards = [
+    choose({home: 0, away: 39, unique: 39, oneSided: true}),
+    choose({home: 0, away: 3, unique: 3, oneSided: true, leagueFallback: true}),
+    choose({home: 6, away: 28, unique: 33, homeOnly: 5, awayOnly: 27, shared: 1}),
+    choose({home: 16, away: 16, unique: 30, homeOnly: 14, awayOnly: 14, shared: 2}),
+  ];
+  expect(cards.map(card => card.evidenceFactors.map(factor => factor.id))).toEqual([
+    ["one-sided-team"], ["one-sided-team", "league-fallback"], ["team-imbalance"], [],
+  ]);
+  expect(cards[2].evidenceFactors[0].reason).toContain("27/33 (81.8%)");
+  expect(cards.every(isTicketReady)).toBe(true);
+  expect(cards.every(card => card.evidenceRisk === "Low")).toBe(true);
+});
+
+test("applied cross-competition opponent evidence raises Low risk to Medium without blocking a ticket", () => {
+  const assess = (historyWeight, source, totalBets = 25) => assessCandidate({
+    ...option,
+    recommendation: {...option.recommendation, totalBets, eligible: totalBets > 0, modelWeights: [historyWeight, 1 - historyWeight, 0],
+      opponentEvidence: {total: 12, weight: 0.15, source, shared: 2}},
+  }, {...bet, LEAGUE: "League Cup"});
+  const used = assess(0.65, "cross-competition");
+  expect(used.recommendation.opponentEvidence.effectiveWeight).toBeCloseTo(0.0975);
+  expect(used.recommendation.opponentEvidence.shared).toBe(2);
+  expect(used).toMatchObject({riskLevel: "Medium", evidenceRisk: "Medium", stakeEligible: true});
+  expect(isTicketReady(used)).toBe(true);
+  expect(assess(0.65, "competition").riskLevel).toBe("Low");
+  const unused = assess(0, "cross-competition", 0);
+  expect(unused.recommendation).toMatchObject({scoreEvidence: "Context-only", modelScore: 90,
+    opponentEvidence: {effectiveWeight: 0, weight: 0.15}});
+  expect(unused.evidenceFactors.map(factor => factor.id)).not.toContain("opponent-cross-competition");
+  expect(isTicketReady(unused)).toBe(false);
+});
+
+test("primary cross-competition and one-sided totals remain distinct risk factors", () => {
+  const card = assessCandidate({
+    type: "Over/Under",
+    recommendation: {bet: "Over 1.5", confidence: 86, totalGames: 25, oneSidedScoring: true,
+      evidenceSource: "same country cross-competition", effectiveWeights: {historical: 1}},
+  }, bet);
+  expect(card.evidenceFactors.map(factor => [factor.id, factor.level])).toEqual([
+    ["one-sided-scoring", "High"], ["cross-competition", "Medium"],
+  ]);
+  expect(card).toMatchObject({stakeEligible: true, evidenceRisk: "High", riskLevel: "High"});
+  expect(isTicketReady(card)).toBe(false);
+});
