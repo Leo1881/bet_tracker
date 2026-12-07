@@ -1,6 +1,6 @@
 import { classifyMarketFamily, extractTotalsSideAndLine } from "./marketClassificationService";
 
-export const getProposedBetVerdict = (bet, bestBet, homeTeam, awayTeam, teamsMatch, debugVerdictLog = () => {}) => {
+const legacyVerdict = (bet, bestBet, homeTeam, awayTeam, teamsMatch, debugVerdictLog = () => {}) => {
     const h = (homeTeam || "").trim();
     const a = (awayTeam || "").trim();
     // Support multiple header formats (BET_TYPE, bet_type, Bet Type, etc.)
@@ -170,3 +170,51 @@ export const getProposedBetVerdict = (bet, bestBet, homeTeam, awayTeam, teamsMat
       reason: ourReasoning || "Recommendation type could not be compared.",
     };
   };
+
+export function getProposedBetVerdict(bet, bestBet, homeTeam, awayTeam, teamsMatch, debugVerdictLog = () => {}) {
+  const original = legacyVerdict(bet, bestBet, homeTeam, awayTeam, teamsMatch, debugVerdictLog);
+  if (!original) return null;
+  const field = (...keys) => keys.map(k => String(bet?.[k] ?? "").trim()).find(Boolean) || "";
+  const type = field("BET_TYPE", "bet_type", "Bet Type");
+  const selection = field("BET_SELECTION", "bet_selection", "Bet Selection");
+  const team = field("TEAM_INCLUDED", "team_included", "Team Included");
+  const pick = String(bestBet?.recommendation?.bet ?? "").trim();
+  const market = bestBet?.type;
+  const result = (category, reason) => ({...original, agrees: category === "Agree", category, reason: reason ?? original.reason});
+  if (/^avoid$/i.test(pick)) return result("Avoid recommended");
+  const side = value => {
+    if (!value) return null;
+    const v = value.trim().replace(/\s+or\s+draw$/i, "");
+    const h = /^(home(?: win| or draw)?|1|1x|x1)$/i.test(v) || teamsMatch(v, homeTeam);
+    const a = /^(away(?: win| or draw)?|2|x2|2x)$/i.test(v) || teamsMatch(v, awayTeam);
+    return h === a ? null : h ? "H" : "A";
+  };
+  const family = classifyMarketFamily(type);
+  const oursFamily = market === "Double Chance 12" ? "Double Chance" : market;
+  const outcome = (f, t, sel, tm) => {
+    const compact = sel.replace(/\s/g, "").toLowerCase();
+    if (f === "Double Chance" && (/\b12$/i.test(t) || /^(12|homeoraway)$/.test(compact))) return ["H","A"];
+    const fromSelection = side(sel), fromTeam = side(tm), fromType = side(t.replace(/^double chance\s+/i,""));
+    const sides = [...new Set([fromSelection,fromTeam,fromType].filter(Boolean))];
+    if (sides.length !== 1) return null;
+    return f === "Straight Win" ? sides : f === "Double Chance" ? [...sides,"D"] : null;
+  };
+  if (family === "Over/Under" && oursFamily === "Over/Under") {
+    const u = extractTotalsSideAndLine({BET_TYPE:type,BET_SELECTION:selection});
+    const o = extractTotalsSideAndLine({BET_SELECTION:pick.replace(/\s+goals$/i,"")});
+    if (!u || !o) return result("Disagree", "Totals selection could not be compared.");
+    if (u.side === o.side) return result(u.line === o.line ? "Agree" : "Compatible selection");
+    return result("Disagree");
+  }
+  const resultFamilies = ["Straight Win","Double Chance"];
+  if (resultFamilies.includes(family) && resultFamilies.includes(oursFamily)) {
+    const u = outcome(family,type,selection,team);
+    const o = market === "Double Chance 12" ? ["H","A"] : outcome(oursFamily,"",pick,"");
+    if (!u || !o) return result("Disagree", "Selection is ambiguous or could not be compared.");
+    const subset = (a,b) => a.every(x => b.includes(x));
+    if (subset(u,o) && subset(o,u)) return result("Agree");
+    return result(subset(u,o) || subset(o,u) ? "Compatible selection" : "Disagree");
+  }
+  if ([...resultFamilies,"Over/Under"].includes(family) && [...resultFamilies,"Over/Under"].includes(oursFamily)) return result("Different market");
+  return result("Disagree");
+}
