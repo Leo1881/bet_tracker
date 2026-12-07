@@ -6,6 +6,7 @@ const BetAnalysisTab = ({
   generatePDFReport,
   saveBetslipToDb,
   isSavingBetslip,
+  uploadStatus,
   analysisResults,
   handleAnalysisSort,
   analysisSortConfig,
@@ -101,6 +102,7 @@ const BetAnalysisTab = ({
         >
           {isSavingBetslip ? "💾 Uploading..." : "💾 Upload To DB"}
         </button>
+        <span role="status" className="text-sm text-gray-300">{uploadStatus}</span>
       </div>
 
       {/* Analysis Results */}
