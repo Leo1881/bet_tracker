@@ -14,6 +14,32 @@ const getRowVal = (row, ...keys) => {
   return found != null ? String(row[found] ?? "").trim() : "";
 };
 
+const toComparisonRow = (row) => {
+            let home = getRowVal(row, "HOME_TEAM", "home_team", "Home Team");
+            let away = getRowVal(row, "AWAY_TEAM", "away_team", "Away Team");
+            // Fallback: parse "Match" or "Game" column like "Coleraine FC vs Portadown FC"
+            if ((!home || !away)) {
+              const matchCol = getRowVal(row, "Match", "Game", "match", "game");
+              const vsMatch = matchCol.match(/^(.+?)\s+vs\s+(.+)$/i);
+              if (vsMatch) {
+                home = home || vsMatch[1].trim();
+                away = away || vsMatch[2].trim();
+              }
+            }
+            return {
+              country: getRowVal(row, "COUNTRY", "country", "Country"),
+              league: getRowVal(row, "LEAGUE", "league", "League"),
+              bet_type: getRowVal(row, "BET_TYPE", "bet_type", "Bet Type"),
+              bet_selection: getRowVal(row, "BET_SELECTION", "bet_selection", "Bet Selection"),
+              team_included: getRowVal(row, "TEAM_INCLUDED", "team_included", "Team Included"),
+              home_team: home,
+              away_team: away,
+              result: getRowVal(row, "RESULT", "result", "Result", "Win/Loss", "Outcome", "Actual Result", "actual_result"),
+              home_score: getRowVal(row, "HOME_SCORE", "home_score", "Home Score"),
+              away_score: getRowVal(row, "AWAY_SCORE", "away_score", "Away Score"),
+            };
+          };
+
 const asBoolOrNull = (v) => {
   if (v === true || v === "true") return true;
   if (v === false || v === "false") return false;
@@ -37,6 +63,52 @@ const RecommendationAnalysisTab = ({
   const [availableBetslips, setAvailableBetslips] = useState([]);
   const [storedResults, setStoredResults] = useState(null);
   const [comparingLocal, setComparingLocal] = useState(false);
+
+  const [bulkProgress, setBulkProgress] = useState(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const handleCompareAll = async () => {
+    if (comparingLocal || !availableBetslips.length) return;
+    if (!window.confirm("Re-analyze all stored betslips using Sheet1 results?")) return;
+    setComparingLocal(true);
+    const ids = [...new Set(availableBetslips)];
+    const report = { done: 0, count: ids.length, updated: 0, total: 0, skipped: [], failed: [] };
+    setBulkProgress({...report});
+    try {
+      const rows = await fetchSheetData("Sheet1");
+      if (!Array.isArray(rows) || !rows.length) throw new Error("Sheet1 returned no rows");
+      const norm = v => String(v ?? "").trim().replace(/\s+/g, " ");
+      const groups = new Map();
+      for (const row of rows) {
+        const id = norm(getRowVal(row, "BET_ID", "bet_id"));
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(row);
+      }
+      for (const id of ids) {
+        try {
+          const matches = groups.get(norm(id));
+          if (!matches?.length) report.skipped.push(id);
+          else {
+            const response = await fetch("/api/betslip-recommendations/compare", {
+              method: "POST", headers: {"Content-Type": "application/json"},
+              body: JSON.stringify({bet_id: id, results: matches.map(toComparisonRow)})
+            });
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            const data = await response.json();
+            report.updated += Number(data.updated || 0);
+            report.total += Number(data.total || 0);
+          }
+        } catch (error) { report.failed.push(id + ": " + error.message); }
+        report.done++;
+        setBulkProgress({...report, skipped: [...report.skipped], failed: [...report.failed]});
+      }
+    } catch (error) {
+      report.failed.push(error.message);
+      setBulkProgress({...report});
+    } finally {
+      setComparingLocal(false);
+      setRefreshVersion(v => v + 1);
+    }
+  };
 
   // Fetch available betslips from new API (betslip_recommendations)
   useEffect(() => {
@@ -169,7 +241,7 @@ const RecommendationAnalysisTab = ({
     };
 
     fetchStoredResults();
-  }, [selectedBetslip]);
+  }, [selectedBetslip, refreshVersion]);
 
   const handleCompare = async () => {
     if (!selectedBetslip) return;
@@ -209,31 +281,7 @@ const RecommendationAnalysisTab = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           bet_id: selectedBetslip,
-          results: rowsForBet.map((row) => {
-            let home = getRowVal(row, "HOME_TEAM", "home_team", "Home Team");
-            let away = getRowVal(row, "AWAY_TEAM", "away_team", "Away Team");
-            // Fallback: parse "Match" or "Game" column like "Coleraine FC vs Portadown FC"
-            if ((!home || !away)) {
-              const matchCol = getRowVal(row, "Match", "Game", "match", "game");
-              const vsMatch = matchCol.match(/^(.+?)\s+vs\s+(.+)$/i);
-              if (vsMatch) {
-                home = home || vsMatch[1].trim();
-                away = away || vsMatch[2].trim();
-              }
-            }
-            return {
-              country: getRowVal(row, "COUNTRY", "country", "Country"),
-              league: getRowVal(row, "LEAGUE", "league", "League"),
-              bet_type: getRowVal(row, "BET_TYPE", "bet_type", "Bet Type"),
-              bet_selection: getRowVal(row, "BET_SELECTION", "bet_selection", "Bet Selection"),
-              team_included: getRowVal(row, "TEAM_INCLUDED", "team_included", "Team Included"),
-              home_team: home,
-              away_team: away,
-              result: getRowVal(row, "RESULT", "result", "Result", "Win/Loss", "Outcome", "Actual Result", "actual_result"),
-              home_score: getRowVal(row, "HOME_SCORE", "home_score", "Home Score"),
-              away_score: getRowVal(row, "AWAY_SCORE", "away_score", "Away Score"),
-            };
-          }),
+          results: rowsForBet.map(toComparisonRow),
         }),
       });
       if (!res.ok) {
@@ -531,6 +579,7 @@ const RecommendationAnalysisTab = ({
         </label>
         <select
           value={selectedBetslip}
+          disabled={comparingLocal}
           onChange={(e) => setSelectedBetslip(e.target.value)}
           className="px-3 py-2 rounded-lg bg-white/10 text-white border border-white/20 w-full max-w-md"
         >
@@ -564,6 +613,18 @@ const RecommendationAnalysisTab = ({
             ? "🔄 Re-analyze Recommendations"
             : "🔍 Compare Recommendations vs Results"}
         </button>
+        <button onClick={handleCompareAll} disabled={comparingLocal || !availableBetslips.length}
+          className="ml-3 px-6 py-3 rounded-lg bg-blue-600 text-white font-semibold disabled:opacity-50">
+          Re-analyze All Betslips
+        </button>
+        {bulkProgress && (
+          <div className="mt-3 text-sm text-gray-300" role="status">
+            <p>Processed {bulkProgress.done} of {bulkProgress.count} betslips. Updated {bulkProgress.updated} of {bulkProgress.total} recommendations in successful requests.</p>
+            <p>Skipped (no Sheet1 rows): {bulkProgress.skipped.length}. Errors: {bulkProgress.failed.length}.</p>
+            {bulkProgress.skipped.length > 0 && <p>Skipped IDs: {bulkProgress.skipped.join(", ")}</p>}
+            {bulkProgress.failed.length > 0 && <p>{bulkProgress.failed.join("; ")}</p>}
+          </div>
+        )}
         {isBetslipAnalyzed() && (
           <p className="text-sm text-gray-400 mt-2">
             This betslip has been analyzed before. Click to re-analyze with
