@@ -770,6 +770,7 @@ app.get("/api/recommendation-analysis", async (req, res) => {
 
 // Save one betslip (all games) to betslip_recommendations
 app.post("/api/betslip-recommendations", async (req, res) => {
+  let client;
   try {
     const { bet_id, betslip_id, recommendations } = req.body;
     if (!bet_id || !recommendations || !Array.isArray(recommendations)) {
@@ -824,9 +825,11 @@ app.post("/api/betslip-recommendations", async (req, res) => {
         loss_rules_applied = $30,
         updated_at = NOW()
     `;
+    client = await pool.connect();
+    await client.query("BEGIN");
     for (const r of recommendations) {
       const gameId = `${(r.date || "").toString().replace(/\s/g, "_")}_${(r.home_team || "").replace(/\s/g, "_")}_${(r.away_team || "").replace(/\s/g, "_")}`;
-      await pool.query(insert, [
+      await client.query(insert, [
         bet_id,
         sid,
         gameId,
@@ -859,10 +862,14 @@ app.post("/api/betslip-recommendations", async (req, res) => {
         !!r.loss_rules_applied,
       ]);
     }
+    await client.query("COMMIT");
     res.json({ success: true, bet_id, stored: recommendations.length });
   } catch (error) {
+    if (client) await client.query("ROLLBACK").catch(() => {});
     console.error("Error saving betslip recommendations:", error);
     res.status(500).json({ error: error.message });
+  } finally {
+    if (client) client.release();
   }
 });
 
