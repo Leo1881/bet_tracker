@@ -1,50 +1,23 @@
 import {convertSheetsDataToBets, importSheetsFixtureGrid} from "./sheetsFixtureImport";
 
-// API endpoints for database access
-const API_BASE_URL =
-  process.env.REACT_APP_API_URL || "http://localhost:3001/api";
-
+const API_BASE_URL = "/api";
 const BETS_URL = `${API_BASE_URL}/bets`;
 const BLACKLIST_URL = `${API_BASE_URL}/blacklisted-teams`;
-const NEW_BETS_URL = `${API_BASE_URL}/new-bets`;
 const TEAM_NOTES_URL = `${API_BASE_URL}/team-notes`;
 
-// Google Sheets configuration (for GitHub Pages)
-const SHEETS_CONFIG = {
-  spreadsheetId: "1uairlmwCyYh_OwCFJZtEOHr8svQ2l8C_I8VnLsHHiXQ",
-  apiKey: "AIzaSyC7NbH0E89eEVZOkGOBdfrwBT42P-bxHEk",
-  ranges: {
-    bets: "Sheet1",
-    blacklist: "Sheet2",
-    newBets: "Sheet3",
-    teamNotes: "Sheet4",
-  },
-};
+async function fetchSheet(tab) {
+  const response = await fetch(`${API_BASE_URL}/sheets/${encodeURIComponent(tab)}`, {cache: "no-store"});
+  if (response.status === 401) throw new Error("Sign in to access Bet Tracker.");
+  if (!response.ok) throw new Error(`Sheets request failed (HTTP ${response.status})`);
+  return response.json();
+}
 
-// Helper function to fetch data from Google Sheets
-const fetchFromGoogleSheets = async (range) => {
-  try {
-    const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_CONFIG.spreadsheetId}/values/${range}?key=${SHEETS_CONFIG.apiKey}`;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Google Sheets HTTP ${response.status}`);
-    const data = await response.json();
-    return data.values || [];
-  } catch (error) {
-    console.error(`Error fetching data from Google Sheets ${range}:`, error);
-    return [];
-  }
-};
+async function fetchFixtureRows(tab) {
+  return importSheetsFixtureGrid(await fetchSheet(tab));
+}
 
-async function fetchFixtureRows(sheetName) {
-  const parameters = new URLSearchParams({
-    key: SHEETS_CONFIG.apiKey,
-    ranges: sheetName,
-    fields: "sheets/data/rowData/values(formattedValue,effectiveValue/numberValue,effectiveFormat/numberFormat/type)",
-  });
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_CONFIG.spreadsheetId}?${parameters}`;
-  const response = await fetch(url, {cache: "no-store"});
-  if (!response.ok) throw new Error(`Google Sheets HTTP ${response.status}`);
-  return importSheetsFixtureGrid(await response.json());
+async function fetchDisplayRows(tab) {
+  return (await fetchSheet(tab)).values ?? [];
 }
 
 // Helper function to convert Google Sheets data to team notes format
@@ -72,9 +45,9 @@ export const fetchSheetData = async (sheetName = "Sheet1") => {
   // For now, prioritize Google Sheets to get it working
   try {
     console.log(`Fetching from Google Sheets - ${sheetName}...`);
-    const convertedData = [SHEETS_CONFIG.ranges.bets, SHEETS_CONFIG.ranges.newBets].includes(sheetName)
+    const convertedData = ["Sheet1", "Sheet3"].includes(sheetName)
       ? await fetchFixtureRows(sheetName)
-      : convertSheetsDataToBets(await fetchFromGoogleSheets(sheetName));
+      : convertSheetsDataToBets(await fetchDisplayRows(sheetName));
     console.log(
       `Successfully fetched data from Google Sheets ${sheetName}:`,
       convertedData.length
@@ -99,7 +72,7 @@ export const fetchSheetData = async (sheetName = "Sheet1") => {
       }
     }
 
-    return [];
+    throw error;
   }
 };
 
@@ -123,9 +96,7 @@ export const fetchBlacklistedTeams = async () => {
   // Fallback to Google Sheets
   try {
     console.log("Fetching blacklist from Google Sheets...");
-    const sheetsData = await fetchFromGoogleSheets(
-      SHEETS_CONFIG.ranges.blacklist
-    );
+    const sheetsData = await fetchDisplayRows("Sheet2");
     const convertedData = convertSheetsDataToBets(sheetsData);
     console.log(
       "Successfully fetched blacklisted teams from Google Sheets:",
@@ -140,7 +111,7 @@ export const fetchBlacklistedTeams = async () => {
 
 export const fetchNewBets = async () => {
   // Never fall back to potentially stale database input for recommendation runs.
-  return fetchFixtureRows(SHEETS_CONFIG.ranges.newBets);
+  return fetchFixtureRows("Sheet3");
 };
 
 export const fetchTeamNotes = async () => {
@@ -163,9 +134,7 @@ export const fetchTeamNotes = async () => {
   // Fallback to Google Sheets
   try {
     console.log("Fetching team notes from Google Sheets...");
-    const sheetsData = await fetchFromGoogleSheets(
-      SHEETS_CONFIG.ranges.teamNotes
-    );
+    const sheetsData = await fetchDisplayRows("Sheet4");
     const convertedData = convertSheetsDataToTeamNotes(sheetsData);
     console.log(
       "Successfully fetched team notes from Google Sheets:",

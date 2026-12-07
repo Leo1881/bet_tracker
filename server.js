@@ -1,18 +1,27 @@
 const express = require("express");
-const cors = require("cors");
 const { Pool } = require("pg");
 const path = require("path");
 const { spawn } = require("child_process");
 const fs = require("fs");
 require("dotenv").config();
+const {ownerAccess} = require("./backend/access.cjs");
+const {registerSheetsRoutes} = require("./backend/googleSheets.cjs");
 const { getSecondOpinion } = require("./aiSecondOpinion");
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
 // Middleware
-app.use(cors());
+let authenticate;
+try {
+  authenticate = ownerAccess();
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
+app.use(authenticate);
 app.use(express.json({ limit: "50mb" }));
+registerSheetsRoutes(app);
 
 // Database configuration
 const POSTGRES_CONFIG = {
@@ -1637,6 +1646,9 @@ app.post("/api/ai/second-opinion", async (req, res) => {
   }
 });
 
+// Serve the private, same-origin frontend after the API routes.
+app.use(express.static(path.join(__dirname, "build"), {cacheControl: false}));
+
 // Start server (fail fast: verify DB connection before listening)
 async function startServer() {
   try {
@@ -1669,7 +1681,7 @@ async function startServer() {
     console.warn("Could not ensure scoreboard columns:", e.message);
   }
 
-  app.listen(PORT, () => {
+  app.listen(PORT, process.env.HOST || "127.0.0.1", () => {
     console.log(`Server running on port ${PORT}`);
     console.log(`API endpoints:`);
     console.log(`  GET /api/test - Test database connection`);

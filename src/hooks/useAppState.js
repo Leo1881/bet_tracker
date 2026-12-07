@@ -111,29 +111,17 @@ export const useAppState = () => {
         fetchTeamNotes(),
       ]);
 
-      // Load attached predictions if available
       let attachedPredictionsData = [];
-      if (process.env.NODE_ENV === "development") {
-        try {
-          const response = await fetch(
-            "http://localhost:3001/api/attached-predictions",
-            {
-              headers: {
-                "Cache-Control": "no-cache",
-                Pragma: "no-cache",
-              },
-            }
-          );
-          attachedPredictionsData = await response.json();
-        } catch (error) {
-          console.log("API not available in production, using empty data");
-          attachedPredictionsData = [];
+      try {
+        const response = await fetch("/api/attached-predictions", {cache: "no-store"});
+        if (response.ok) {
+          const predictions = await response.json();
+          if (Array.isArray(predictions)) attachedPredictionsData = predictions;
         }
+      } catch {
+        console.log("Attached predictions are unavailable.");
       }
 
-      console.log("Fetched data:", data);
-      console.log("Fetched blacklist:", blacklist);
-      console.log("Fetched team notes:", notes.length);
       setBets(data);
       setFilteredBets(data);
       setBlacklistedTeams(blacklist);

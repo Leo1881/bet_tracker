@@ -1,11 +1,9 @@
-const { google } = require("googleapis");
+const {readSheet} = require("./backend/googleSheets.cjs");
 const { Pool } = require("pg");
 require("dotenv").config();
 
 // Google Sheets configuration
 const SHEETS_CONFIG = {
-  spreadsheetId: "1uairlmwCyYh_OwCFJZtEOHr8svQ2l8C_I8VnLsHHiXQ",
-  apiKey: "AIzaSyC7NbH0E89eEVZOkGOBdfrwBT42P-bxHEk",
   ranges: {
     bets: "Sheet1",
     blacklist: "Sheet2",
@@ -24,14 +22,11 @@ const POSTGRES_CONFIG = {
   ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: false } : false,
 };
 
-// Initialize Google Sheets API
-const sheets = google.sheets({ version: "v4", auth: SHEETS_CONFIG.apiKey });
-
 // Initialize PostgreSQL connection
 const pool = new Pool(POSTGRES_CONFIG);
 
-// Helper function to parse date from Google Sheets format
-function parseDate(dateString) {
+// Preserve legacy note date handling. Fixture dates use the shared importer.
+function parseNoteDate(dateString) {
   if (!dateString) return null;
 
   // Handle "06-Jul" format
@@ -53,18 +48,13 @@ function parseDate(dateString) {
   return null;
 }
 
-// Helper function to fetch data from Google Sheets
 async function fetchSheetData(range) {
-  try {
-    const response = await sheets.spreadsheets.values.get({
-      spreadsheetId: SHEETS_CONFIG.spreadsheetId,
-      range: range,
-    });
-    return response.data.values || [];
-  } catch (error) {
-    console.error(`Error fetching data from ${range}:`, error.message);
-    return [];
+  const payload = await readSheet(range);
+  if (range === SHEETS_CONFIG.ranges.bets || range === SHEETS_CONFIG.ranges.newBets) {
+    const {sheetsFixtureDisplayRows} = await import("./src/utils/sheetsFixtureImport.js");
+    return sheetsFixtureDisplayRows(payload);
   }
+  return payload.values ?? [];
 }
 
 // Helper function to find header row and extract headers
@@ -143,6 +133,7 @@ function extractHeaders(data, range) {
 
 // Function to sync bets data
 async function syncBets() {
+  const {normalizeFixtureDate} = await import("./src/utils/fixtureDate.js");
   console.log("Syncing bets data...");
 
   const rawData = await fetchSheetData(SHEETS_CONFIG.ranges.bets);
@@ -169,9 +160,10 @@ async function syncBets() {
 
   for (const row of dataRows) {
     const values = [
-      parseDate(
-        row[headers.findIndex((h) => h.toUpperCase().includes("DATE"))]
-      ) || null,
+      normalizeFixtureDate(
+        row[headers.findIndex((h) => h.toUpperCase().includes("DATE"))],
+        row[headers.findIndex((h) => h.toUpperCase() === "BET_ID")]
+      ),
       row[headers.findIndex((h) => h.toUpperCase().includes("BET_ID"))] || null,
       row[headers.findIndex((h) => h.toUpperCase().includes("COUNTRY"))] ||
         null,
@@ -267,6 +259,7 @@ async function syncBlacklist() {
 
 // Function to sync new bets data
 async function syncNewBets() {
+  const {normalizeFixtureDate} = await import("./src/utils/fixtureDate.js");
   console.log("Syncing new bets data...");
 
   const rawData = await fetchSheetData(SHEETS_CONFIG.ranges.newBets);
@@ -293,9 +286,10 @@ async function syncNewBets() {
 
   for (const row of dataRows) {
     const values = [
-      parseDate(
-        row[headers.findIndex((h) => h.toLowerCase().includes("date"))]
-      ) || null,
+      normalizeFixtureDate(
+        row[headers.findIndex((h) => h.toLowerCase().includes("date"))],
+        row[headers.findIndex((h) => h.toUpperCase() === "BET_ID")]
+      ),
       row[headers.findIndex((h) => h.toLowerCase().includes("country"))] ||
         null,
       row[headers.findIndex((h) => h.toLowerCase().includes("league"))] || null,
@@ -365,7 +359,7 @@ async function syncTeamNotes() {
       row[headers.findIndex((h) => h.toLowerCase().includes("team_name"))] ||
         null,
       row[headers.findIndex((h) => h.toLowerCase().includes("note"))] || null,
-      parseDate(
+      parseNoteDate(
         row[headers.findIndex((h) => h.toLowerCase().includes("date_added"))]
       ) || null,
     ];
@@ -393,8 +387,9 @@ async function syncAllData() {
     await syncTeamNotes();
 
     console.log("Data sync completed successfully!");
-  } catch (error) {
-    console.error("Error during data sync:", error);
+  } catch {
+    console.error("Data sync failed. Check the backend Sheets and database configuration.");
+    process.exitCode = 1;
   } finally {
     await pool.end();
   }

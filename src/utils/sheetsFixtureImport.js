@@ -1,4 +1,4 @@
-import {normalizeSheetsDateSerial} from "./fixtureDate";
+import {normalizeSheetsDateSerial} from "./fixtureDate.js";
 
 // Find header row (in case row 0 is a title) - look for BET_ID, HOME_TEAM, or similar
 const findHeaderRow = (sheetsData) => {
@@ -33,13 +33,13 @@ export function convertSheetsDataToBets(sheetsData) {
 }
 
 // A single grid read gives the formatted fields and date metadata from the same rows.
-export function importSheetsFixtureGrid(sheet) {
+export function sheetsFixtureDisplayRows(sheet) {
   const data = sheet?.sheets?.[0]?.data?.[0];
   if (!data) throw new Error("Missing fixture sheet grid");
   const cells = (data.rowData ?? []).map(row => row.values ?? []);
   const displayRows = cells.map(row => row.map(cell => cell.formattedValue));
   const headerIndex = findHeaderRow(displayRows);
-  const dateColumn = displayRows[headerIndex]?.indexOf("DATE") ?? -1;
+  const dateColumn = displayRows[headerIndex]?.findIndex(value => String(value ?? "").trim().toUpperCase() === "DATE") ?? -1;
   if (dateColumn >= 0) {
     for (let index = headerIndex + 1; index < cells.length; index++) {
       const date = cells[index][dateColumn];
@@ -52,5 +52,9 @@ export function importSheetsFixtureGrid(sheet) {
   while (displayRows.length && displayRows.at(-1).every(value => value == null || value === "")) {
     displayRows.pop();
   }
-  return convertSheetsDataToBets(displayRows);
+  return displayRows;
+}
+
+export function importSheetsFixtureGrid(sheet) {
+  return convertSheetsDataToBets(sheetsFixtureDisplayRows(sheet));
 }

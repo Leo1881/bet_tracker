@@ -21,13 +21,11 @@ test.each([
   await expect(fetchRows()).resolves.toEqual([{DATE: "2026-08-02", ODDS1: "1.20", id: 1}]);
   expect(global.fetch).toHaveBeenCalledTimes(1);
   const [url, options] = global.fetch.mock.calls[0];
-  const params = new URL(url).searchParams;
-  expect(params.get("ranges")).toBe(range);
-  expect(params.get("fields")).toContain("effectiveValue/numberValue");
+  expect(url).toBe(`/api/sheets/${range}`);
   expect(options.cache).toBe("no-store");
 });
 
 test("new-bet analysis still stops when the source read fails", async () => {
   global.fetch = jest.fn().mockResolvedValue({ok: false, status: 503});
-  await expect(fetchNewBets()).rejects.toThrow("Google Sheets HTTP 503");
+  await expect(fetchNewBets()).rejects.toThrow("Sheets request failed (HTTP 503)");
 });
