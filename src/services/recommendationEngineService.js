@@ -10,7 +10,7 @@ import { getEarlySeasonInfo } from "./earlySeasonService";
 import { assessCandidate, selectBest } from "./finalSelectionService";
 
 const calculateWilsonScore = (wins, total) => {
-  if (total === 0) return 0;
+  if (total === 0 || wins === 0) return 0;
   const n = total;
   const p = wins / total;
   const z = 1.96; // 95% confidence level

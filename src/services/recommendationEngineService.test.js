@@ -87,3 +87,39 @@ test("contextual form and standings do not bypass historical or final selection 
     expect(card.stakeEligible).toBe(false);
   }
 });
+
+test.each([
+  ["missing", []],
+  ["all wins", twenty],
+  ["all draws", twenty.map(row => ({...row, HOME_SCORE: 0, AWAY_SCORE: 0}))],
+])("all 13 market scores are finite and within range with %s history", (_, matches) => {
+  const {ranked} = evaluate(matches);
+  const scores = ranked.map(card => card.recommendation.modelScore);
+  expect(scores).toHaveLength(13);
+  expect(scores.every(score => Number.isFinite(score) && score >= 0 && score <= 100)).toBe(true);
+});
+
+function zeroHitOpponentCandidate() {
+  const opponentHistory = Array.from({length: 15}, (_, i) => result(i + 1, "A", "C", 2, 0));
+  const awayHistory = Array.from({length: 4}, (_, i) => result(i + 16, "D", "B", 2, 0));
+  const {ranked} = evaluate([...opponentHistory, ...awayHistory]);
+  return ranked.find(card => card.type === "Straight Win" && card.teamForBet === "B");
+}
+
+test("zero-hit opponent evidence leaves the away Straight Win candidate ineligible and High risk", () => {
+  const candidate = zeroHitOpponentCandidate();
+  expect(candidate).toMatchObject({
+    riskLevel: "High", stakeEligible: false, actualMarketOdds: null,
+    recommendation: {
+      eligible: false, totalBets: 4, winRate: 0,
+      opponentEvidence: {hits: 0, total: 15, effectiveWeight: 0.15},
+    },
+  });
+  expect(candidate.recommendation.modelScore).toBeCloseTo(0, 14);
+});
+
+test("BV02: the model returns exactly zero at the Wilson zero-hit boundary", () => {
+  const {recommendation} = zeroHitOpponentCandidate();
+  expect(recommendation.opponentEvidence.support).toBe(0);
+  expect(recommendation.modelScore).toBe(0);
+});
