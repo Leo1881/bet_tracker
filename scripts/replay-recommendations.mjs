@@ -12,16 +12,23 @@ registerHooks({
   },
 });
 
-const [historyPath, holdoutStart, modelVersion] = process.argv.slice(2);
-if (!historyPath || !holdoutStart || !modelVersion) {
-  console.error("Usage: node scripts/replay-recommendations.mjs <history.json> <YYYY-MM-DD holdout> <model version>");
+const [historyPath, holdoutStart, modelVersion, mode] = process.argv.slice(2);
+if (!historyPath || !holdoutStart || !modelVersion || (mode && !["--holdout-only", "--f07"].includes(mode))) {
+  console.error("Usage: node scripts/replay-recommendations.mjs <history.json> <YYYY-MM-DD holdout> <model version> [--holdout-only|--f07]");
   process.exitCode = 1;
 } else {
   try {
     const history = JSON.parse(readFileSync(historyPath, "utf8"));
     if (!Array.isArray(history)) throw new Error("History must be a JSON array of bet records");
     const {replayRecommendationEngine} = await import("../src/services/recommendationBacktestService.js");
-    const report = replayRecommendationEngine(history, {holdoutStart, modelVersion});
+    const report = replayRecommendationEngine(history, {holdoutStart, modelVersion, holdoutOnly: Boolean(mode)});
+    if (mode === "--f07") {
+      const {buildF07Report} = await import("../src/services/recommendationValidationService.js");
+      Object.assign(report, {validation: buildF07Report(history, report, {holdoutStart, modelVersion})});
+      delete report.events;
+      delete report.candidateEvents;
+      delete report.diagnostics;
+    }
     process.stdout.write(JSON.stringify(report, null, 2) + "\n");
   } catch (error) {
     console.error(error.message);

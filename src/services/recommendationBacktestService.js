@@ -46,7 +46,7 @@ export function replayRecommendationEngine(rows, options) {
   return replayRecommendations(rows, evaluateFixtureRecommendations, options);
 }
 
-export function replayRecommendations(rows, predict, {modelVersion, holdoutStart} = {}) {
+export function replayRecommendations(rows, predict, {modelVersion, holdoutStart, holdoutOnly = false} = {}) {
   if (!modelVersion || !/^\d{4}-\d{2}-\d{2}$/.test(holdoutStart ?? "") ||
     normalizeFixtureDate(holdoutStart) !== holdoutStart) {
     throw Error("Model version and ISO holdout date required");
@@ -68,6 +68,11 @@ export function replayRecommendations(rows, predict, {modelVersion, holdoutStart
       day = date;
     }
 
+    if (holdoutOnly && date < holdoutStart) {
+      sameDay.push({...match, DATE: date});
+      continue;
+    }
+
     const {COUNTRY, LEAGUE, HOME_TEAM, AWAY_TEAM} = match;
     const fixture = {DATE: date, COUNTRY, LEAGUE, HOME_TEAM, AWAY_TEAM};
     const prediction = predict(prior.map(past => ({...past})), {...fixture});
@@ -79,17 +84,33 @@ export function replayRecommendations(rows, predict, {modelVersion, holdoutStart
     const event = candidate => {
       const recommendation = candidate?.recommendation;
       const key = marketKey(candidate ?? {}, fixture)?.replace(/^(Over|Under)/, side => side.toLowerCase()) ?? null;
+      const side = candidate?.teamForBet === HOME_TEAM ? "home" :
+        candidate?.teamForBet === AWAY_TEAM ? "away" : null;
+      const coverage = recommendation?.coverage ?? recommendation?.dc12Evidence?.composition ??
+        recommendation?.opponentEvidence?.coverage ?? null;
+      const correct = key === "SW" && side ? match.outcome === (side === "home" ? "H" : "A") :
+        key === "1X" ? match.outcome !== "A" : key === "X2" ? match.outcome !== "H" :
+        key ? evaluateRecommendationOutcome(recommendation?.bet, match) : null;
       return {
         fixtureKey: match.fixtureKey, date, modelVersion, holdout: date >= holdoutStart,
         market: candidate?.type ?? null, marketKey: key, selection: recommendation?.bet ?? null,
         score: recommendation?.modelScore ?? recommendation?.confidence ?? null,
         risk: candidate?.riskLevel ?? null, evidenceRisk: candidate?.evidenceRisk ?? null,
         marketEligible: recommendation?.eligible ?? null, stakeEligible: candidate?.stakeEligible ?? null,
-        ticketReady: isTicketReady(candidate),
+        ticketReady: Boolean(isTicketReady(candidate)),
         rejectionIds: candidate?.rejectionDetails?.map(reason => reason.id) ?? [],
         chosen: Boolean(pick?.stakeEligible && candidate?.type === pick.type &&
           recommendation?.bet === pick.recommendation?.bet),
-        correct: key ? evaluateRecommendationOutcome(recommendation?.bet, match) : null,
+        correct, side, coverage,
+        marketReason: recommendation?.reason ?? null,
+        sample: recommendation?.totalBets ?? recommendation?.totalGames ?? null,
+        scoreEvidence: recommendation?.scoreEvidence ?? null,
+        evidenceSource: recommendation?.evidenceSource ?? recommendation?.dc12Evidence?.source ?? null,
+        evidenceFactors: candidate?.evidenceFactors?.map(factor => factor.id) ?? [],
+        components: recommendation?.modelComponents ?? recommendation?.components ?? null,
+        weights: recommendation?.modelWeights ?? recommendation?.effectiveWeights ?? recommendation?.weights ?? null,
+        opponent: recommendation?.opponentEvidence ?? null,
+        drawAdjustment: recommendation?.dc12Evidence?.adjustment ?? null,
       };
     };
     const selected = event(pick);
