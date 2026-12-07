@@ -1827,6 +1827,7 @@ function App() {
       wilsonWinRate: null,
       totalBets: 0,
       alternatives,
+      selectionDiagnostics: assessment.selectionDiagnostics,
       reasoning: `Insufficient or closely matched Double Chance evidence. ${comparison}`,
     };
     return {
@@ -1838,6 +1839,7 @@ function App() {
       dcConfidenceSource: "dc_history",
       evidenceSource: selected.evidenceSource,
       alternatives,
+      selectionDiagnostics: assessment.selectionDiagnostics,
       reasoning: `${comparison}. Selected ${selected.side === "home" ? "1X" : "X2"} using ${selected.venueSpecific ? "venue-specific" : "all-venue fallback"} history. ${assessment.standings}.${selected.reason}`,
     };
   };
