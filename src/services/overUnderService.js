@@ -8,8 +8,20 @@ export function scoringStats(rows,team){
  const conceded=rows.map(m=>norm(m.HOME_TEAM)===name?Number(m.AWAY_SCORE):Number(m.HOME_SCORE));
  return {total:rows.length,scored:avg(scored),conceded:avg(conceded)};
 }
-// Accept only unambiguous full dates; never infer a year or locale.
-export function scoringDate(value){
+// Full dates take precedence; short dates require a valid booking ID anchor.
+export function scoringDate(value,betId){
+ const short=String(value??"").trim().match(/^(\d{1,2})-([a-z]{3})$/i);
+ if(short){
+  const anchor=String(betId??"").match(/^(\d{4}\/\d{2}\/\d{2})\s*-\s*\d+$/);
+  const booked=anchor?scoringDate(anchor[1]):null;
+  const month=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(short[2].toLowerCase())+1;
+  if(!booked||!month)return null;
+  let year=Number(booked.slice(0,4));
+  const bookedMonth=Number(booked.slice(5,7));
+  if(bookedMonth===12&&month===1)year++;
+  if(bookedMonth===1&&month===12)year--;
+  return scoringDate(`${year}-${month}-${short[1]}`);
+ }
  const m=String(value??"").trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/);
  if(!m)return null;
  const iso=m[1]+"-"+m[2].padStart(2,"0")+"-"+m[3].padStart(2,"0");
@@ -26,9 +38,9 @@ export function evaluateOverUnder(matches,bet,wilson,config=goalDefaults){
  const estimate=(x,y)=>x.total&&y.total?(x.scored+y.conceded+y.scored+x.conceded)/2:null;
  const estimatedGoals=estimate(hs,as);
  // Only use unambiguous ISO dates for recent scoring; these are selected historical fixtures, not actual last five league games.
- const targetDate=scoringDate(bet.DATE);
- const isPrior=m=>{const date=scoringDate(m.DATE);return Boolean(date&&targetDate&&date<targetDate);};
- const recent=(rows,team)=>scoringStats(rows.filter(m=>isPrior(m)).sort((x,y)=>scoringDate(y.DATE).localeCompare(scoringDate(x.DATE))).slice(0,5),team);
+ const targetDate=scoringDate(bet.DATE,bet.BET_ID);
+ const isPrior=m=>{const date=scoringDate(m.DATE,m.BET_ID);return Boolean(date&&targetDate&&date<targetDate);};
+ const recent=(rows,team)=>scoringStats(rows.filter(m=>isPrior(m)).sort((x,y)=>scoringDate(y.DATE,y.BET_ID).localeCompare(scoringDate(x.DATE,x.BET_ID))).slice(0,5),team);
  const hr=recent(h,bet.HOME_TEAM),ar=recent(a,bet.AWAY_TEAM);
  const recentEstimate=hr.total>=3&&ar.total>=3?estimate(hr,ar):null;
  const total=combined.length,avgGoals=avg(combined.map(m=>m.totalGoals));
