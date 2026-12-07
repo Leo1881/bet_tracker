@@ -25,11 +25,18 @@ export function evaluateDoubleChance12(matches,bet,form,wilson,config=dc12Defaul
  const impliedDraw=odds.every(p=>Number.isFinite(p)&&p>1)?(1/odds[1])/odds.reduce((s,p)=>s+1/p,0):null;
  const standings=assessStandings(bet);
  // Historical individual/venue signals overlap the base sample: use one conservative adjustment, not stacked boosts.
- const signals=[homeStats,awayStats,venueStats].filter(s=>s.total>=config.minSample).map(s=>s.rate);
- if(recentRate!==null)signals.push(recentRate);
- if(impliedDraw!==null)signals.push(impliedDraw);
- const excess=sample.rate===null?0:Math.max(0,...signals.map(r=>r-sample.rate));
- const confidence=Math.max(0,(0.75*base+0.25*(sample.total?100*(sample.total-sample.draws)/sample.total:0))*(1-Math.min(0.15,excess*0.5))*(evidence.fallback&&source!=="selected league fixtures"?0.95:1));
+ const signals=[["Home historical draw rate",homeStats],["Away historical draw rate",awayStats],["Venue historical draw rate",venueStats]].filter(([,s])=>s.total>=config.minSample).map(([name,s])=>({name,rate:s.rate}));
+ if(recentRate!==null)signals.push({name:"Recent form draw rate",rate:recentRate});
+ if(impliedDraw!==null)signals.push({name:"Odds-implied draw rate",rate:impliedDraw});
+ const excess=sample.rate===null?0:Math.max(0,...signals.map(s=>s.rate-sample.rate));
+ const penalty=Math.min(0.15,excess*0.5);
+ const beforePenalty=0.75*base+0.25*(sample.total?100*(sample.total-sample.draws)/sample.total:0);
+ const fallbackMultiplier=evidence.fallback&&source!=="selected league fixtures"?0.95:1;
+ const confidence=Math.max(0,beforePenalty*(1-penalty)*fallbackMultiplier);
+ const awaySet=new Set(away);
+ const shared=home.filter(m=>awaySet.has(m)).length;
+ const composition={home:home.length,away:away.length,shared,unique:combined.length,homeOnly:home.length-shared,awayOnly:away.length-shared,oneSided:!home.length!==!away.length,leagueFallback:source==="selected league fixtures"};
+ const adjustment={signals,dominant:excess>0?signals.filter(s=>Math.abs(s.rate-sample.rate-excess)<1e-10).map(s=>s.name):[],penalty,beforePenalty,afterPenalty:confidence,fallbackMultiplier};
  const eligible=sample.total>=config.minSample&&sample.rate<config.maxDrawRate;
- return {eligible,confidence:eligible?confidence:0,base,sample,source,homeStats,awayStats,venueStats,recentRate,impliedDraw,standings:standings.reason,reason:sample.total<config.minSample?"Insufficient unique score data":!eligible?"Historical draw rate meets or exceeds rejection threshold":"Historical draw rate below threshold"};
+ return {eligible,confidence:eligible?confidence:0,base,sample,source,composition,adjustment,homeStats,awayStats,venueStats,recentRate,impliedDraw,standings:standings.reason,reason:sample.total<config.minSample?"Insufficient unique score data":!eligible?"Historical draw rate meets or exceeds rejection threshold":"Historical draw rate below threshold"};
 }
