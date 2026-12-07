@@ -19,3 +19,15 @@ A full-input validation requires the original fixture batch and ordering, analys
 For new exports, retain the fixture date's typed value instead of exporting only its display text. The replay CLI also accepts a Google Sheets `spreadsheets.get` grid response for a single fixture tab. Request `sheets/data/rowData/values(formattedValue,effectiveValue/numberValue,effectiveFormat/numberFormat/type)`. This is the same input used by the live Sheet1 and Sheet3 imports. Only fixture dates with a DATE or DATE_TIME number format are converted from their serial value. Other cells keep their formatted values. In a fixture-record JSON array, DATE can also be the numeric Google Sheets serial. Existing full-date strings and supported booking anchors still work. A date-only display string without a usable anchor cannot reveal its year.
 
 Compare a BV01 rerun with the original holdout using the same source snapshot, cutoff and engine. Repeating the holdout after widening its historical evidence does not provide an independent validation sample.
+
+## Consolidated BV research
+
+Save the candidate-level replay once using `--holdout-only`. The research command reads that file without replaying the engine.
+
+```sh
+node scripts/replay-recommendations.mjs --research replay.json > research.json
+```
+
+The output includes market-specific score bands, adjacent-band differences, rank AUROC, runner-up pairs, risk stratified by market and final eligibility, evidence strata, and DC12 counterfactual discrimination. Runner-up comparisons preserve the original order for tied scores. The exploratory ticket-ready-first comparison reports suppressed fixtures and only compares outcomes on fixtures with a ticket-ready option. It is a research comparison, not historical ticket reconstruction.
+
+Fixed-seed percentile intervals resample fixtures and, separately, competition blocks; the minimum is ten blocks. Paired DC12 contrasts use the same sampled fixtures under both scores, holding the competition multiplier fixed in the no-penalty counterfactual. The intervals remain descriptive. Competitions can share teams and cross-competition evidence, and overlapping training histories and prior holdout inspection limit inference. Sparse and single-outcome strata may have no usable AUC. Keep the replay and research files outside version control.

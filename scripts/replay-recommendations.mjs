@@ -13,8 +13,18 @@ registerHooks({
 });
 
 const [historyPath, holdoutStart, modelVersion, mode] = process.argv.slice(2);
-if (!historyPath || !holdoutStart || !modelVersion || (mode && !["--holdout-only", "--f07"].includes(mode))) {
+if (historyPath === "--research" && holdoutStart && !modelVersion) {
+  try {
+    const {analyzeHoldout} = await import("../src/services/recommendationResearchService.js");
+    const input = JSON.parse(readFileSync(holdoutStart, "utf8"));
+    process.stdout.write(JSON.stringify(analyzeHoldout(input), null, 2) + "\n");
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+} else if (!historyPath || !holdoutStart || !modelVersion || (mode && !["--holdout-only", "--f07"].includes(mode))) {
   console.error("Usage: node scripts/replay-recommendations.mjs <history.json> <YYYY-MM-DD holdout> <model version> [--holdout-only|--f07]");
+  console.error("Research: node scripts/replay-recommendations.mjs --research <candidate-replay.json>");
   process.exitCode = 1;
 } else {
   try {
