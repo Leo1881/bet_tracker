@@ -516,6 +516,19 @@ function RecommendationGameCard({
                   <div>Wilson lower bound: {metric(r.wilsonWinRate ?? r.overWilsonRate ?? r.underWilsonRate)}</div>
                   <div>Model score (uncalibrated): {metric(r.modelScore ?? r.confidence)}</div>
                   <div>Overall Risk: {card.riskLevel ?? "Unavailable"} · Evidence Risk: {card.evidenceRisk ?? "Unavailable"}</div>
+                  {r.dc12Evidence?.composition && <div className="border-t border-white/10 pt-1">
+                    <div>Team sample: home {r.dc12Evidence.composition.home}, away {r.dc12Evidence.composition.away}, shared {r.dc12Evidence.composition.shared}, unique {r.dc12Evidence.composition.unique}</div>
+                    <div>Home only: {r.dc12Evidence.composition.homeOnly} · Away only: {r.dc12Evidence.composition.awayOnly}</div>
+                    <div>{r.dc12Evidence.composition.leagueFallback ? "League fallback sample" : "Team fixture sample"}{r.dc12Evidence.composition.oneSided ? " · One-sided team evidence" : ""}</div>
+                  </div>}
+                  {r.dc12Evidence?.adjustment && <div className="border-t border-white/10 pt-1">
+                    <div className="font-semibold">Draw-risk adjustment</div>
+                    {r.dc12Evidence.adjustment.signals.map(s => <div key={s.name}>{s.name}: {metric(s.rate * 100)}</div>)}
+                    <div>Dominant signal: {r.dc12Evidence.adjustment.dominant.join(", ") || "None"}</div>
+                    <div>Relative draw penalty: {metric(r.dc12Evidence.adjustment.penalty * 100)}</div>
+                    <div>Before adjustment: {metric(r.dc12Evidence.adjustment.beforePenalty)} · After adjustment (before eligibility gate): {metric(r.dc12Evidence.adjustment.afterPenalty)}</div>
+                    <div>Competition multiplier: {r.dc12Evidence.adjustment.fallbackMultiplier}</div>
+                  </div>}
                   {r.teamStatistics?.map(t => <div key={t.side} className="border-t border-white/10 pt-1">{t.team}: {t.wins}/{t.total} wins · Historical success {metric(t.successRate)} · Wilson lower bound {metric(t.wilsonLowerBound)}</div>)}
                   {(card.evidenceFactors || []).map((factor,j)=><div key={j} className="text-amber-200">{factor.level} evidence risk: {factor.reason}</div>)}
                   {!!card.eligibilityReasons?.length && <div className="font-semibold">Rejection reasons</div>}
