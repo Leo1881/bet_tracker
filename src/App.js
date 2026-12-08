@@ -1,3 +1,4 @@
+import { prepareBetslipUpload } from "./utils/betslipUpload";
 import { evaluateFixtureRecommendations } from "./services/recommendationEngineService";
 import { parseFinalScore } from "./services/historicalMatchService";
 import { evaluateRecommendationOutcome } from "./services/recommendationOutcomeService";
@@ -1323,6 +1324,8 @@ function App() {
     return recommendations;
   };
 
+  const [recommendationsGeneratedAt, setRecommendationsGeneratedAt] = useState(null);
+
   // Regenerate recommendations when sort preference changes (so user sees change immediately)
   useEffect(() => {
     if (analysisResults && analysisResults.length > 0) {
@@ -1330,6 +1333,7 @@ function App() {
         analysisResults,
       );
       setBetRecommendations(recommendations);
+      setRecommendationsGeneratedAt(new Date().toISOString());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only run when preference changes
   }, [recommendationSortPreference]);
@@ -1707,6 +1711,7 @@ function App() {
   const analyzeNewBets = async () => {
     if (isSavingBetslip) return;
     setAnalyzedInputSignature(null);
+    setRecommendationsGeneratedAt(null);
     try {
       setIsAnalyzing(true);
 
@@ -1734,6 +1739,7 @@ function App() {
       // Generate bet recommendations using the local function
       const recommendations = generateBetRecommendations(results);
       setBetRecommendations(recommendations);
+      setRecommendationsGeneratedAt(new Date().toISOString());
       setAnalyzedInputSignature(JSON.stringify(fetchedNewBets));
     } catch (error) {
       console.error("Error analyzing new bets:", error);
@@ -1803,7 +1809,7 @@ function App() {
   const [lastUpload, setLastUpload] = useState(null);
   const [uploadError, setUploadError] = useState('');
   const uploadSignature = JSON.stringify([analysisResults?.[0]?.BET_ID, buildUploadRows()]);
-  const uploadStatus = uploadError ? `Upload failed: ${uploadError}` : lastUpload?.signature === uploadSignature ? `Uploaded ${lastUpload.count} records at ${lastUpload.time}` : lastUpload?.betId === analysisResults?.[0]?.BET_ID && lastUpload ? 'Changes not uploaded' : 'Current run not confirmed uploaded';
+  const uploadStatus = uploadError ? `Upload failed: ${uploadError}` : lastUpload?.signature === uploadSignature ? `Saved ${lastUpload.count} records, kept ${lastUpload.skipped} existing at ${lastUpload.time}` : lastUpload?.betId === analysisResults?.[0]?.BET_ID && lastUpload ? 'Changes not uploaded' : 'Current run not confirmed uploaded';
   const saveBetslipToDb = async () => {
     if (isAnalyzing || isSavingBetslip || !analysisResults?.length) return;
     try {
@@ -1820,22 +1826,21 @@ function App() {
       if (analysisResults.some(row => String(row.BET_ID ?? '').trim() !== String(betId).trim())) throw new Error('Analysis contains mixed betslip IDs. Upload cancelled.');
       const recommendations = buildUploadRows();
       if (recommendations.length !== analysisResults.length) throw new Error('Some analysis rows have no matching recommendation; upload cancelled.');
-      const existing = await fetch(`/api/betslip-recommendations?bet_id=${encodeURIComponent(betId)}`);
-      if (!existing.ok) throw new Error('Could not verify existing uploads.');
-      const previous = await existing.json();
-      if (!Array.isArray(previous)) throw new Error('Invalid database response.');
-      if (!window.confirm(`Upload ${recommendations.length} recommendations for betslip ${betId}?\n${previous.length ? `WARNING: ${previous.length} existing records; matching records may be overwritten.` : 'No existing records found.'}\nFirst fixture: ${recommendations[0]?.home_team} vs ${recommendations[0]?.away_team}`)) return;
-      if (recommendations.length === 0) {
-        alert("No recommendations to save. Run analysis first.");
-        return;
-      }
+      const upload = prepareBetslipUpload(recommendations, betId, {generatedAt: recommendationsGeneratedAt});
+      const past = upload.lateOriginal + upload.retrospective;
+      const pastWarning = past
+        ? `\n\nConfirm saving ${past} past fixtures: ${upload.lateOriginal} late original and ${upload.retrospective} retrospective. Past captures are excluded from prospective accuracy.`
+        : "";
+      if (!window.confirm(`Upload ${upload.rows.length} recommendations for betslip ${betId}? Existing records will be kept.${pastWarning}`)) return;
       const response = await fetch("/api/betslip-recommendations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           bet_id: betId,
           betslip_id: `betslip_${new Date().toISOString().split("T")[0]}_${Date.now()}`,
-          recommendations,
+          recommendations: upload.rows,
+          confirm_past_fixtures: past > 0,
+          generated_at: upload.generatedAt,
         }),
       });
       if (!response.ok) {
@@ -1843,9 +1848,9 @@ function App() {
         throw new Error(err.error || "Failed to save betslip");
       }
       const data = await response.json();
-      if (Number(data.stored) !== recommendations.length) throw new Error('Database reported an incomplete upload.');
-      setLastUpload({betId, signature: uploadSignature, count: data.stored, time: new Date().toLocaleString()});
-      alert(`✅ Saved ${data.stored} games for betslip ${betId}`);
+      if (Number(data.stored) + Number(data.skipped) !== upload.rows.length) throw new Error('Database reported an incomplete upload.');
+      setLastUpload({betId, signature: uploadSignature, count: data.stored, skipped: data.skipped, time: new Date().toLocaleString()});
+      alert(`✅ Saved ${data.stored} games for betslip ${betId}. Kept ${data.skipped} existing records.`);
     } catch (error) {
       setUploadError(error.message);
       console.error("Error saving betslip:", error);

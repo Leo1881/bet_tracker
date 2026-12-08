@@ -206,6 +206,7 @@ const RecommendationAnalysisTab = ({
             return {
               bet_id: rec.bet_id,
               game_id: rec.game_id,
+              capture_kind: rec.capture_kind,
               date: rec.date,
               home_team: rec.home_team,
               away_team: rec.away_team,
@@ -454,6 +455,7 @@ const RecommendationAnalysisTab = ({
             return {
               bet_id: rec.bet_id,
               game_id: rec.game_id,
+              capture_kind: rec.capture_kind,
               date: rec.date,
               home_team: rec.home_team,
               away_team: rec.away_team,
@@ -733,7 +735,7 @@ const RecommendationAnalysisTab = ({
                   return evaluated ? `${(100 * correct / evaluated).toFixed(1)}%` : "N/A";
                 })()}
               </div>
-              <div className="text-gray-300 text-sm">Evaluated Accuracy</div>
+              <div className="text-gray-300 text-sm">Stored betslip accuracy</div>
             </div>
           </div>
         )}
@@ -815,6 +817,8 @@ const RecommendationAnalysisTab = ({
                   >
                     <td className="py-3 px-2 text-white font-medium">
                       {match.home_team} vs {match.away_team}
+                      {match.capture_kind === "late_original" && <span className="block text-xs text-gray-400">Late capture of original recommendation</span>}
+                      {match.capture_kind === "retrospective" && <span className="block text-xs text-gray-400">Retrospective recommendation</span>}
                     </td>
                     <td className="py-3 px-2 text-gray-300">
                       {new Date(match.date).toLocaleDateString()}

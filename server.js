@@ -781,30 +781,19 @@ app.get("/api/recommendation-analysis", async (req, res) => {
 app.post("/api/betslip-recommendations", async (req, res) => {
   let client;
   try {
-    const { bet_id, betslip_id, recommendations } = req.body;
-    if (!bet_id || !recommendations || !Array.isArray(recommendations)) {
+    const { bet_id, betslip_id, recommendations, confirm_past_fixtures, generated_at } = req.body || {};
+    if (typeof bet_id !== "string" || !bet_id.trim() || !Array.isArray(recommendations)) {
       return res.status(400).json({ error: "Invalid request: need bet_id and recommendations array" });
     }
-    const parseDate = (dateStr) => {
-      if (!dateStr) return null;
-      if (dateStr.includes("T")) return dateStr.split("T")[0];
-      if (dateStr.includes("-") && dateStr.length <= 6) {
-        const [day, month] = dateStr.split("-");
-        const monthMap = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
-        const y = new Date().getFullYear();
-        return `${y}-${monthMap[month] || "01"}-${String(day).padStart(2, "0")}`;
-      }
-      return dateStr;
-    };
-    // Date-only fixtures: permit today, reject earlier calendar days in South Africa.
-    const today = new Intl.DateTimeFormat("en-CA", {timeZone:"Africa/Johannesburg", year:"numeric", month:"2-digit", day:"2-digit"}).formatToParts(new Date());
-    const part = type => today.find(p => p.type === type).value;
-    const cutoff = part("year") + "-" + part("month") + "-" + part("day");
-    for (const row of recommendations) {
-      const date = typeof row.date === "string" ? parseDate(row.date) : null;
-      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date || date < cutoff) {
-        return res.status(400).json({error: "Upload blocked: past or invalid fixture date (" + row.date + ")."});
-      }
+    const {prepareBetslipUpload} = await import("./src/utils/betslipUpload.js");
+    let upload;
+    try {
+      upload = prepareBetslipUpload(recommendations, bet_id, {generatedAt: generated_at});
+    } catch (error) {
+      return res.status(400).json({error: error.message});
+    }
+    if ((upload.lateOriginal || upload.retrospective) && confirm_past_fixtures !== true) {
+      return res.status(400).json({error: "Confirm the past fixtures before uploading."});
     }
     const parseNum = (v) => {
       if (v === undefined || v === null || v === "") return null;
@@ -821,28 +810,32 @@ app.post("/api/betslip-recommendations", async (req, res) => {
         secondary_recommendation, secondary_confidence, secondary_reasoning,
         tertiary_recommendation, tertiary_confidence, tertiary_reasoning,
         best_bet_recommendation, best_bet_confidence, best_bet_type,
-        loss_rules_applied
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
-      ON CONFLICT (bet_id, country, league, bet_type, bet_selection, team_included)
-      DO UPDATE SET
-        betslip_id = $2, game_id = $3, date = $4, home_team = $7, away_team = $8,
-        odds1 = $12, odds2 = $13, oddsx = $14, recommendation = $15, confidence_score = $16, reasoning = $17,
-        primary_recommendation = $18, primary_confidence = $19, primary_reasoning = $20,
-        secondary_recommendation = $21, secondary_confidence = $22, secondary_reasoning = $23,
-        tertiary_recommendation = $24, tertiary_confidence = $25, tertiary_reasoning = $26,
-        best_bet_recommendation = $27, best_bet_confidence = $28, best_bet_type = $29,
-        loss_rules_applied = $30,
-        updated_at = NOW()
+        loss_rules_applied, capture_kind, recommendation_generated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32)
+      ON CONFLICT (bet_id, country, league, bet_type, bet_selection, team_included) DO NOTHING
     `;
     client = await pool.connect();
     await client.query("BEGIN");
-    for (const r of recommendations) {
-      const gameId = `${(r.date || "").toString().replace(/\s/g, "_")}_${(r.home_team || "").replace(/\s/g, "_")}_${(r.away_team || "").replace(/\s/g, "_")}`;
-      await client.query(insert, [
+    // Serialize uploads of the same slip, including keys with nullable columns.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [bet_id]);
+    let stored = 0;
+    for (const r of upload.rows) {
+      const existing = await client.query(
+        `SELECT 1 FROM betslip_recommendations
+         WHERE bet_id = $1 AND country IS NOT DISTINCT FROM $2 AND league IS NOT DISTINCT FROM $3
+           AND bet_type IS NOT DISTINCT FROM $4 AND bet_selection IS NOT DISTINCT FROM $5
+           AND team_included IS NOT DISTINCT FROM $6 LIMIT 1`,
+        [bet_id, r.country ?? null, r.league ?? null, r.bet_type ?? null,
+          r.bet_selection ?? null, r.team_included ?? null],
+      );
+      if (existing.rowCount) continue;
+      const gameId = `${r.date}_${(r.home_team || "").replace(/\s/g, "_")}_${(r.away_team || "").replace(/\s/g, "_")}`;
+      const result = await client.query(insert, [
         bet_id,
         sid,
         gameId,
-        parseDate(r.date),
+        r.date,
         r.country ?? null,
         r.league ?? null,
         r.home_team ?? null,
@@ -869,10 +862,13 @@ app.post("/api/betslip-recommendations", async (req, res) => {
         parseNum(r.best_bet_confidence),
         r.best_bet_type ?? null,
         !!r.loss_rules_applied,
+        r.capture_kind,
+        upload.generatedAt,
       ]);
+      stored += result.rowCount;
     }
     await client.query("COMMIT");
-    res.json({ success: true, bet_id, stored: recommendations.length });
+    res.json({success: true, bet_id, stored, skipped: upload.rows.length - stored});
   } catch (error) {
     if (client) await client.query("ROLLBACK").catch(() => {});
     console.error("Error saving betslip recommendations:", error);
@@ -1022,7 +1018,8 @@ app.get("/api/betslip-recommendations/tier-accuracy", async (req, res) => {
               best_bet_recommendation, ai_pick, ai_skip,
               actual_result, actual_home_score, actual_away_score
        FROM betslip_recommendations
-       WHERE actual_result IS NOT NULL AND TRIM(actual_result) != ''`
+       WHERE actual_result IS NOT NULL AND TRIM(actual_result) != ''
+         AND (capture_kind IS NULL OR capture_kind = 'live')`
     );
     const normalize = (v) => (v == null ? "" : String(v).trim().toLowerCase());
     const normRec = (s) => normalize(s).replace(/\s+(to\s+)?win$/, "").replace(/\s+avoid$/, "").replace(/\s+fc\.?\s*$/i, "").trim();
@@ -1137,7 +1134,8 @@ app.get("/api/betslip-recommendations/calibration", async (req, res) => {
               best_bet_recommendation,
               actual_result, actual_home_score, actual_away_score
        FROM betslip_recommendations
-       WHERE actual_result IS NOT NULL AND TRIM(actual_result) != ''`
+       WHERE actual_result IS NOT NULL AND TRIM(actual_result) != ''
+         AND (capture_kind IS NULL OR capture_kind = 'live')`
     );
     const normalize = (v) => (v == null ? "" : String(v).trim().toLowerCase());
     const normKey = (v) => normalize(v).replace(/\s+/g, " ");
@@ -1675,7 +1673,9 @@ async function startServer() {
         ADD COLUMN IF NOT EXISTS ai_reasoning TEXT,
         ADD COLUMN IF NOT EXISTS ai_agreement VARCHAR,
         ADD COLUMN IF NOT EXISTS ai_skip BOOLEAN,
-        ADD COLUMN IF NOT EXISTS loss_rules_applied BOOLEAN DEFAULT FALSE
+        ADD COLUMN IF NOT EXISTS loss_rules_applied BOOLEAN DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS capture_kind VARCHAR,
+        ADD COLUMN IF NOT EXISTS recommendation_generated_at TIMESTAMPTZ
     `);
   } catch (e) {
     console.warn("Could not ensure scoreboard columns:", e.message);
