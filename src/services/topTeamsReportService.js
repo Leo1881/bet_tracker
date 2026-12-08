@@ -14,7 +14,7 @@ const compareText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const clean = value => String(value ?? "").trim().replace(/\s+/g, " ");
 const normalize = value => clean(value).toLowerCase();
 
-function marketVenues({family, selection}) {
+export function marketVenues({family, selection}) {
   if (family === "Straight Win") {
     if (selection === "Home") return ["home"];
     if (selection === "Away") return ["away"];

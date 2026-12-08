@@ -2965,7 +2965,7 @@ function App() {
 
           {activeTab === "swOuCombo" && (
             <SwOuComboTab
-              bets={bets}
+              history={dashboardHistory}
               isTeamBlacklisted={isTeamBlacklisted}
               onBetsRefresh={(sheetBets) => {
                 setBets(sheetBets);

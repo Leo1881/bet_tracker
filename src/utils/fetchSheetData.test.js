@@ -29,3 +29,14 @@ test("new-bet analysis still stops when the source read fails", async () => {
   global.fetch = jest.fn().mockResolvedValue({ok: false, status: 503});
   await expect(fetchNewBets()).rejects.toThrow("Sheets request failed (HTTP 503)");
 });
+
+test("an explicit Sheet1-only refresh surfaces Sheets errors without reading fallback history", async () => {
+  const log = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    global.fetch = jest.fn().mockResolvedValue({ok: false, status: 503});
+    await expect(fetchSheetData("Sheet1", {fallbackToDatabase: false})).rejects.toThrow("HTTP 503");
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    log.mockRestore();
+  }
+});

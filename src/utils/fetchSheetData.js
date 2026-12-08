@@ -41,7 +41,7 @@ const convertSheetsDataToTeamNotes = (sheetsData) => {
   });
 };
 
-export const fetchSheetData = async (sheetName = "Sheet1") => {
+export const fetchSheetData = async (sheetName = "Sheet1", {fallbackToDatabase = true} = {}) => {
   // For now, prioritize Google Sheets to get it working
   try {
     console.log(`Fetching from Google Sheets - ${sheetName}...`);
@@ -57,7 +57,7 @@ export const fetchSheetData = async (sheetName = "Sheet1") => {
     console.error(`Error fetching data from Google Sheets ${sheetName}:`, error);
 
     // Fallback to local server if Google Sheets fails (only for Sheet1)
-    if (sheetName === "Sheet1") {
+    if (sheetName === "Sheet1" && fallbackToDatabase) {
       try {
         console.log("Google Sheets failed, trying local server...");
         const response = await fetch(BETS_URL);

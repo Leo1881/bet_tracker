@@ -1,268 +1,204 @@
-/**
- * Teams strong on a primary market (SW or DC) AND Over/Under —
- * combo candidates from Sheet1 unique-match history.
- *
- * Same fixture on many slips = once. Match wins if any settled leg won.
- */
+import { marketVenues, wilsonLowerPercent } from "./topTeamsReportService";
 
-const DEFAULT_LIMIT = 35;
-
-const calculateWilsonScore = (wins, total) => {
-  if (!total || total <= 0) return 0;
-  const z = 1.96;
-  const p = wins / total;
-  const denom = 1 + (z * z) / total;
-  const centre = p + (z * z) / (2 * total);
-  const margin = z * Math.sqrt((p * (1 - p) + (z * z) / (4 * total)) / total);
-  return (centre - margin) / denom;
+export const comboDefaults = Object.freeze({
+  mode: "SW", view: "individual", venue: "overall", search: "", country: "", league: "",
+  primary: "", goals: "", minPrimary: 6, minGoals: 6, minJoint: 6,
+  minRate: "65", days: null, limit: 35, showBlacklisted: false,
+});
+export const comboVenues = {overall: "Overall", home: "Home", away: "Away"};
+export const jointOutcomeLabels = {
+  both: "Both won", primaryOnly: "Primary only", goalsOnly: "Goals only", neither: "Neither won",
 };
 
-const isJunkTeam = (t) => {
-  const s = String(t || "")
-    .trim()
-    .toLowerCase();
-  return (
-    !s ||
-    /^(over|under)\s*[\d.]*$/.test(s) ||
-    s === "draw" ||
-    s === "yes" ||
-    s === "no" ||
-    /^\d/.test(s)
-  );
-};
+const modeByFamily = {"Straight Win": "SW", "Double Chance": "DC", "Over/Under": "goals"};
+const clean = value => String(value ?? "").trim().replace(/\s+/g, " ");
+const normalize = value => clean(value).toLowerCase();
+const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const settled = outcome => outcome === "win" || outcome === "loss";
+const daysBetween = (latest, earliest) => (Date.parse(latest) - Date.parse(earliest)) / 86_400_000;
 
-/** @returns {"SW"|"DC"|"OU"|null} */
-const marketOf = (betType) => {
-  const t = String(betType || "").toLowerCase();
-  if (t.includes("double chance")) return "DC";
-  if (t.includes("over") || t.includes("under")) return "OU";
-  if (t.includes("win") || !t) return "SW";
-  return null;
-};
-
-const ouSide = (bet) => {
-  const blob =
-    `${bet.BET_TYPE || ""} ${bet.BET_SELECTION || ""} ${bet.TEAM_INCLUDED || ""}`.toLowerCase();
-  if (blob.includes("over")) return "Over";
-  if (blob.includes("under")) return "Under";
-  return "OU";
-};
-
-const matchKeyOf = (bet) => {
-  const date = String(bet.DATE || "")
-    .trim()
-    .toLowerCase();
-  const home = String(bet.HOME_TEAM || "")
-    .trim()
-    .toLowerCase();
-  const away = String(bet.AWAY_TEAM || "")
-    .trim()
-    .toLowerCase();
-  const country = String(bet.COUNTRY || "")
-    .trim()
-    .toLowerCase();
-  const league = String(bet.LEAGUE || "")
-    .trim()
-    .toLowerCase();
-  return `${date}|${home}|${away}|${country}|${league}`;
-};
-
-const recordMatch = (map, matchKey, won) => {
-  if (!map.has(matchKey)) {
-    map.set(matchKey, won);
-    return;
-  }
-  if (won) map.set(matchKey, true);
-};
-
-const tallyMatches = (map) => {
-  let wins = 0;
-  let total = 0;
-  for (const won of map.values()) {
-    total += 1;
-    if (won) wins += 1;
-  }
-  return { wins, total };
-};
-
-const pickBestOu = (ou, over, under) => {
-  let bestOuLabel = "Over/Under";
-  let bestOuWins = ou.wins;
-  let bestOuTotal = ou.total;
-  let bestOuWilson = calculateWilsonScore(ou.wins, ou.total);
-
-  if (over.total >= 5 && under.total >= 5) {
-    const overW = calculateWilsonScore(over.wins, over.total);
-    const underW = calculateWilsonScore(under.wins, under.total);
-    if (overW >= underW) {
-      bestOuLabel = "Over";
-      bestOuWins = over.wins;
-      bestOuTotal = over.total;
-      bestOuWilson = overW;
-    } else {
-      bestOuLabel = "Under";
-      bestOuWins = under.wins;
-      bestOuTotal = under.total;
-      bestOuWilson = underW;
-    }
-  } else if (over.total >= 5) {
-    bestOuLabel = "Over";
-    bestOuWins = over.wins;
-    bestOuTotal = over.total;
-    bestOuWilson = calculateWilsonScore(over.wins, over.total);
-  } else if (under.total >= 5) {
-    bestOuLabel = "Under";
-    bestOuWins = under.wins;
-    bestOuTotal = under.total;
-    bestOuWilson = calculateWilsonScore(under.wins, under.total);
-  }
-
-  return { bestOuLabel, bestOuWins, bestOuTotal, bestOuWilson };
-};
-
-/**
- * @param {Array} bets
- * @param {"SW"|"DC"} primaryMarket
- * @param {{
- *   minPrimary?: number,
- *   minOu?: number,
- *   minRate?: number,
- *   limit?: number,
- * }} [opts]
- */
-export function buildMarketOuComboList(
-  bets,
-  primaryMarket,
-  {
-    minPrimary = 6,
-    minOu = 6,
-    minRate = 0.65,
-    limit = DEFAULT_LIMIT,
-  } = {},
-) {
-  if (primaryMarket !== "SW" && primaryMarket !== "DC") {
-    return [];
-  }
-
-  /** @type {Map<string, object>} */
-  const stats = new Map();
-
-  for (const bet of bets || []) {
-    const result = String(bet.RESULT || "").toLowerCase();
-    if (!result.includes("win") && !result.includes("loss")) continue;
-    const won = result.includes("win");
-    const market = marketOf(bet.BET_TYPE);
-    if (!market) continue;
-    if (market !== primaryMarket && market !== "OU") continue;
-
-    const team = String(bet.TEAM_INCLUDED || "").trim();
-    if (isJunkTeam(team)) continue;
-
-    const country = String(bet.COUNTRY || "").trim();
-    const league = String(bet.LEAGUE || "").trim();
-    if (!country || !league) continue;
-
-    const teamKey = `${team.toLowerCase()}||${country.toLowerCase()}||${league.toLowerCase()}`;
-    if (!stats.has(teamKey)) {
-      stats.set(teamKey, {
-        teamName: team,
-        country,
-        league,
-        primaryMatches: new Map(),
-        ouMatches: new Map(),
-        overMatches: new Map(),
-        underMatches: new Map(),
-      });
-    }
-    const s = stats.get(teamKey);
-    const matchKey = matchKeyOf(bet);
-
-    if (market === primaryMarket) {
-      recordMatch(s.primaryMatches, matchKey, won);
-    } else {
-      recordMatch(s.ouMatches, matchKey, won);
-      const side = ouSide(bet);
-      if (side === "Over") recordMatch(s.overMatches, matchKey, won);
-      else if (side === "Under") recordMatch(s.underMatches, matchKey, won);
-    }
-  }
-
-  const rows = [];
-  for (const s of stats.values()) {
-    const primary = tallyMatches(s.primaryMatches);
-    const ou = tallyMatches(s.ouMatches);
-    if (primary.total < minPrimary || ou.total < minOu) continue;
-
-    const primaryRate = primary.total > 0 ? primary.wins / primary.total : 0;
-    const ouRate = ou.total > 0 ? ou.wins / ou.total : 0;
-    if (primaryRate < minRate || ouRate < minRate) continue;
-
-    const primaryWilson = calculateWilsonScore(primary.wins, primary.total);
-    const over = tallyMatches(s.overMatches);
-    const under = tallyMatches(s.underMatches);
-    const {
-      bestOuLabel,
-      bestOuWins,
-      bestOuTotal,
-      bestOuWilson,
-    } = pickBestOu(ou, over, under);
-
-    const harmonic =
-      primaryWilson + bestOuWilson > 0
-        ? (2 * primaryWilson * bestOuWilson) / (primaryWilson + bestOuWilson)
-        : 0;
-    const score =
-      harmonic * 100 + Math.log10(primary.total + ou.total) * 3;
-
-    rows.push({
-      teamName: s.teamName,
-      country: s.country,
-      league: s.league,
-      primaryMarket,
-      primaryWins: primary.wins,
-      primaryLosses: primary.total - primary.wins,
-      primaryTotal: primary.total,
-      primaryRate: primaryRate * 100,
-      primaryWilson: primaryWilson * 100,
-      // Back-compat aliases used by SW tab
-      swWins: primary.wins,
-      swLosses: primary.total - primary.wins,
-      swTotal: primary.total,
-      swRate: primaryRate * 100,
-      swWilson: primaryWilson * 100,
-      ouWins: ou.wins,
-      ouLosses: ou.total - ou.wins,
-      ouTotal: ou.total,
-      ouRate: ouRate * 100,
-      bestOuLabel,
-      bestOuWins,
-      bestOuLosses: bestOuTotal - bestOuWins,
-      bestOuTotal,
-      bestOuRate: bestOuTotal > 0 ? (bestOuWins / bestOuTotal) * 100 : 0,
-      bestOuWilson: bestOuWilson * 100,
-      comboScore: score,
-    });
-  }
-
-  rows.sort((a, b) => b.comboScore - a.comboScore);
-  return limit > 0 ? rows.slice(0, limit) : rows;
+export function comboSampleLabel(sample) {
+  if (sample < 5) return "Insufficient sample";
+  if (sample < 10) return "Very small sample";
+  if (sample < 20) return "Small sample";
+  if (sample < 30) return "Moderate sample";
+  return "Larger sample";
 }
 
-/** @deprecated Prefer buildMarketOuComboList(bets, "SW", opts) */
-export function buildSwOuComboList(bets, opts = {}) {
-  return buildMarketOuComboList(bets, "SW", {
-    minPrimary: opts.minSw ?? opts.minPrimary,
-    minOu: opts.minOu,
-    minRate: opts.minRate,
-    limit: opts.limit,
-  });
+function summarize(wins, sample, date, referenceDate) {
+  return {
+    wins, losses: sample - wins, sample,
+    rate: sample ? 100 * wins / sample : null, wilson: wilsonLowerPercent(wins, sample),
+    date, days: date ? daysBetween(referenceDate, date) : null,
+  };
 }
 
-export function buildDcOuComboList(bets, opts = {}) {
-  return buildMarketOuComboList(bets, "DC", {
-    minPrimary: opts.minDc ?? opts.minPrimary,
-    minOu: opts.minOu,
-    minRate: opts.minRate,
-    limit: opts.limit,
-  });
+export function prepareComboReport({selections, duplicatesRemoved}) {
+  const teams = new Map();
+  let referenceDate = null;
+  const diagnostics = {raw: selections.length + duplicatesRemoved, selections: selections.length,
+    duplicatesRemoved, conflicts: 0, unresolvedDates: 0, unverifiedFixtures: 0, attributed: 0, excluded: 0, settledAttributed: 0};
+  for (const selection of selections) {
+    const {date, fixtureKey, row, country, countryLabel, league, leagueLabel, marketKey, marketLabel, outcome, family} = selection;
+    if (outcome === "conflict") diagnostics.conflicts++;
+    if (!date) diagnostics.unresolvedDates++;
+    if (!fixtureKey) diagnostics.unverifiedFixtures++;
+    if (settled(outcome) && date && (!referenceDate || date > referenceDate)) referenceDate = date;
+    const venues = marketVenues(selection);
+    const home = clean(row.HOME_TEAM ?? row.home_team);
+    const away = clean(row.AWAY_TEAM ?? row.away_team);
+    if (!fixtureKey || !marketKey || !venues.length || normalize(home) === normalize(away)) {
+      diagnostics.excluded++;
+      continue;
+    }
+    diagnostics.attributed++;
+    if (settled(outcome)) diagnostics.settledAttributed++;
+    for (const venue of venues) {
+      const name = venue === "home" ? home : away;
+      const key = JSON.stringify([country, league, normalize(name)]);
+      if (!teams.has(key)) teams.set(key, {key, name, country, countryLabel, league, leagueLabel, markets: new Map()});
+      const team = teams.get(key);
+      if (compare(name, team.name) < 0) team.name = name;
+      if (compare(countryLabel, team.countryLabel) < 0) team.countryLabel = countryLabel;
+      if (compare(leagueLabel, team.leagueLabel) < 0) team.leagueLabel = leagueLabel;
+      if (!team.markets.has(marketKey)) {
+        team.markets.set(marketKey, {key: marketKey, label: marketLabel, mode: modeByFamily[family],
+          overall: {seen: 0, fixtures: new Map()}, home: {seen: 0, fixtures: new Map()}, away: {seen: 0, fixtures: new Map()}});
+      }
+      const market = team.markets.get(marketKey);
+      for (const group of [market.overall, market[venue]]) {
+        group.seen++;
+        if (settled(outcome)) group.fixtures.set(fixtureKey, {outcome, date});
+      }
+    }
+  }
+
+  for (const team of teams.values()) {
+    for (const market of team.markets.values()) {
+      for (const venue of Object.keys(comboVenues)) {
+        const group = market[venue];
+        let wins = 0;
+        let latest = null;
+        for (const {date, outcome} of group.fixtures.values()) {
+          if (outcome === "win") wins++;
+          if (!latest || date > latest) latest = date;
+        }
+        group.stats = summarize(wins, group.fixtures.size, latest, referenceDate);
+      }
+    }
+  }
+  return {teams: [...teams.values()], referenceDate, diagnostics};
+}
+
+export function comboOptions(teams, country, mode) {
+  const countries = new Map();
+  const leagues = new Map();
+  const primary = new Map();
+  const goals = new Map();
+  const sorted = values => [...values].sort((a, b) => a[1].localeCompare(b[1]) || compare(a[0], b[0]));
+  for (const team of teams) {
+    countries.set(team.country, team.countryLabel);
+    if (country && country === team.country) leagues.set(team.league, team.leagueLabel);
+    for (const market of team.markets.values()) {
+      if (market.mode === mode) primary.set(market.key, market.label);
+      if (market.mode === "goals") goals.set(market.key, market.label);
+    }
+  }
+  return {countries: sorted(countries), leagues: sorted(leagues), primary: sorted(primary), goals: sorted(goals)};
+}
+
+export function comboPairEvidence(primary, goals, venue, referenceDate) {
+  const primaryGroup = primary[venue];
+  const goalsGroup = goals[venue];
+  const distribution = {both: 0, primaryOnly: 0, goalsOnly: 0, neither: 0};
+  let sample = 0;
+  let latest = null;
+  const smaller = primaryGroup.fixtures.size <= goalsGroup.fixtures.size ? primaryGroup : goalsGroup;
+  for (const key of smaller.fixtures.keys()) {
+    const p = primaryGroup.fixtures.get(key);
+    const g = goalsGroup.fixtures.get(key);
+    if (!p || !g) continue;
+    const pWon = p.outcome === "win";
+    const gWon = g.outcome === "win";
+    const bucket = pWon ? (gWon ? "both" : "primaryOnly") : (gWon ? "goalsOnly" : "neither");
+    distribution[bucket]++;
+    sample++;
+    if (!latest || p.date > latest) latest = p.date;
+  }
+  const a = primaryGroup.stats.wilson;
+  const b = goalsGroup.stats.wilson;
+  const individualScore = a === null || b === null ? null : a + b > 0 ? 2 * a * b / (a + b) : 0;
+  return {
+    primary: primaryGroup.stats, goals: goalsGroup.stats,
+    joint: {...summarize(distribution.both, sample, latest, referenceDate), distribution}, individualScore,
+  };
+}
+
+export function comboQualification(evidence, filters) {
+  const {primary, goals, joint} = evidence;
+  const individualReasons = [];
+  const jointReasons = [];
+  const minRate = Number(filters.minRate);
+  const validRate = filters.minRate !== "" && Number.isFinite(minRate) && minRate >= 0 && minRate <= 100;
+  if (!validRate) individualReasons.push("Enter a historical success threshold from 0% to 100%.");
+  for (const [label, stats, minimum] of [["Primary", primary, filters.minPrimary], ["Goals", goals, filters.minGoals]]) {
+    if (stats.sample < minimum) individualReasons.push(`${label} market needs ${minimum} settled fixtures.`);
+    if (validRate && stats.rate !== null && stats.rate < minRate) individualReasons.push(`${label} market is below ${minRate}% historical success.`);
+    if (filters.days !== null && (stats.days === null || stats.days > filters.days)) {
+      individualReasons.push(`${label} market has no settled activity within ${filters.days} days.`);
+    }
+  }
+  if (joint.sample < filters.minJoint) jointReasons.push(`Joint ranking needs ${filters.minJoint} matched fixtures.`);
+  if (filters.days !== null && (joint.days === null || joint.days > filters.days)) {
+    jointReasons.push(`No matched activity within ${filters.days} days.`);
+  }
+  return {individualReasons, jointReasons};
+}
+
+function comparePairs(a, b, view) {
+  return view === "joint"
+    ? (b.evidence.joint.wilson ?? -1) - (a.evidence.joint.wilson ?? -1) ||
+      b.evidence.joint.sample - a.evidence.joint.sample || compare(a.key, b.key)
+    : (b.evidence.individualScore ?? -1) - (a.evidence.individualScore ?? -1) ||
+      Math.min(b.evidence.primary.sample, b.evidence.goals.sample) - Math.min(a.evidence.primary.sample, a.evidence.goals.sample) ||
+      compare(a.key, b.key);
+}
+
+export function rankCombos(report, filters, isTeamBlacklisted) {
+  const excluded = {individual: 0, joint: 0, blacklist: 0};
+  const ranked = [];
+  let matching = 0;
+  const search = normalize(filters.search);
+  for (const team of report.teams) {
+    if (search && !normalize(team.name).includes(search)) continue;
+    if (filters.country && team.country !== filters.country) continue;
+    if (filters.league && team.league !== filters.league) continue;
+    const available = [...team.markets.values()].filter(market => market[filters.venue].seen);
+    const primary = available.filter(market => market.mode === filters.mode && (!filters.primary || market.key === filters.primary));
+    const goals = available.filter(market => market.mode === "goals" && (!filters.goals || market.key === filters.goals));
+    if (!primary.length || !goals.length) continue;
+    matching++;
+    const pairs = primary.flatMap(p => goals.map(g => {
+      const evidence = comboPairEvidence(p, g, filters.venue, report.referenceDate);
+      return {key: JSON.stringify([p.key, g.key]), primary: p, goals: g, evidence, ...comboQualification(evidence, filters)};
+    })).sort((a, b) => comparePairs(a, b, filters.view));
+    const individual = pairs.filter(pair => !pair.individualReasons.length);
+    if (!individual.length) {
+      excluded.individual++;
+      continue;
+    }
+    const eligible = filters.view === "joint" ? individual.filter(pair => !pair.jointReasons.length) : individual;
+    if (!eligible.length) {
+      excluded.joint++;
+      continue;
+    }
+    const blacklisted = isTeamBlacklisted(team.name);
+    if (blacklisted && !filters.showBlacklisted) {
+      excluded.blacklist++;
+      continue;
+    }
+    ranked.push({team, best: eligible[0], pairs, blacklisted});
+  }
+  ranked.sort((a, b) => comparePairs(a.best, b.best, filters.view) || compare(a.team.key, b.team.key));
+  return {matching, excluded, qualifying: ranked.length, rows: filters.limit === null ? ranked : ranked.slice(0, filters.limit)};
 }
