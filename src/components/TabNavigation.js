@@ -13,7 +13,6 @@ const TabNavigation = ({ activeTab, setActiveTab }) => {
     { id: "lossPatterns", label: "Loss Patterns", icon: "📉" },
     { id: "winPatterns", label: "Win Patterns", icon: "📈" },
     { id: "avoidTeams", label: "Avoid Teams", icon: "🚫" },
-    { id: "analytics", label: "Analytics", icon: "📈" },
     { id: "performance", label: "Performance", icon: "⚡" },
     { id: "odds", label: "Odds", icon: "💰" },
     { id: "topTeams", label: "Top Teams", icon: "🏆" },

@@ -43,7 +43,6 @@ import {
 } from "./services/dashboardService";
 import TabNavigation from "./components/TabNavigation";
 import DataTab from "./components/DataTab";
-import AnalyticsTab from "./components/AnalyticsTab";
 import PerformanceTab from "./components/PerformanceTab";
 import AvoidTeamsTab from "./components/AvoidTeamsTab";
 import OddsTab from "./components/OddsTab";
@@ -95,7 +94,7 @@ function App() {
     retryLoadData,
     showFilters,
     setShowFilters,
-    activeTab,
+    activeTab: selectedTab,
     setActiveTab,
     dailyGamesLoading,
     scoringAnalysisLoading,
@@ -104,16 +103,10 @@ function App() {
     // Sort configurations
     sortConfig,
     setSortConfig,
-    leagueSortConfig,
-    setLeagueSortConfig,
-    countrySortConfig,
-    setCountrySortConfig,
     blacklistSortConfig,
     setBlacklistSortConfig,
     oddsSortConfig,
     setOddsSortConfig,
-    analyticsSortConfig,
-    setAnalyticsSortConfig,
     analysisSortConfig,
     setAnalysisSortConfig,
     slipsSortConfig,
@@ -136,8 +129,6 @@ function App() {
     setQueryResults,
 
     // Expansion states
-    expandedAnalyticsTeams,
-    setExpandedAnalyticsTeams,
     expandedOddsRanges,
     setExpandedOddsRanges,
     expandedSlips,
@@ -147,6 +138,7 @@ function App() {
     scoringAnalysis,
     setScoringAnalysis,
   } = useAppState();
+  const activeTab = selectedTab === "analytics" ? "data" : selectedTab;
   // Additional state not covered by useAppState
   const [storedPredictions, setStoredPredictions] = useState([]);
   const [isSavingBetslip, setIsSavingBetslip] = useState(false);
@@ -161,51 +153,31 @@ function App() {
   // Use the sorting hook for all sort handlers
   const {
     handleSort,
-    handleLeagueSort,
-    handleCountrySort,
     handleBlacklistSort,
     handleOddsSort,
     handleSlipsSort,
     handleAnalysisSort,
     handleTeamNotesSort,
-    handleAnalyticsSort,
-    handleAnalyticsMultiSort,
   } = useSorting(
     {
       sortConfig,
-      leagueSortConfig,
-      countrySortConfig,
       blacklistSortConfig,
       oddsSortConfig,
       slipsSortConfig,
       analysisSortConfig,
       teamNotesSortConfig,
-      analyticsSortConfig,
       scoringSortConfig,
     },
     {
       setSortConfig,
-      setLeagueSortConfig,
-      setCountrySortConfig,
       setBlacklistSortConfig,
       setOddsSortConfig,
       setSlipsSortConfig,
       setAnalysisSortConfig,
       setTeamNotesSortConfig,
-      setAnalyticsSortConfig,
       setScoringSortConfig,
     },
   );
-
-  const getSortedLeagueDataLocal = () => {
-    const leagueData = getLeagueAnalytics();
-    return getSortedLeagueData(leagueData, leagueSortConfig);
-  };
-
-  const getSortedCountryDataLocal = () => {
-    const countryData = getCountryAnalytics();
-    return getSortedCountryData(countryData, countrySortConfig);
-  };
 
   const getSortedOddsDataLocal = () => {
     const oddsData = getOddsAnalytics();
@@ -264,19 +236,6 @@ function App() {
     }
     setExpandedSlips(newExpanded);
   };
-
-  const toggleAnalyticsTeamExpansion = useCallback(
-    (team) => {
-      const newExpanded = new Set(expandedAnalyticsTeams);
-      if (newExpanded.has(team)) {
-        newExpanded.delete(team);
-      } else {
-        newExpanded.add(team);
-      }
-      setExpandedAnalyticsTeams(newExpanded);
-    },
-    [expandedAnalyticsTeams, setExpandedAnalyticsTeams],
-  );
 
   // Get deduplicated bets for team performance analytics
   // eslint-disable-next-line no-unused-vars
@@ -1329,17 +1288,7 @@ function App() {
     return reasons.join("; ");
   };
 
-  // Use the analytics hook for deduplicated bets
-  const { deduplicatedBets: getDeduplicatedBetsForAnalysis } = useAnalytics(
-    bets,
-    analyticsSortConfig,
-  );
-
-  // Use the analytics hook for team analytics
-  const { teamAnalytics } = useAnalytics(bets, analyticsSortConfig);
-
-  // Use the analytics hook for sorted analytics data
-  const { getSortedAnalyticsData } = useAnalytics(bets, analyticsSortConfig);
+  const { deduplicatedBets: getDeduplicatedBetsForAnalysis, teamAnalytics } = useAnalytics(bets);
 
   // Use the team history hook for confidence calculations
   const { calculateConfidence, getBreakdown, getLabel, getRecommendation } =
@@ -1348,8 +1297,6 @@ function App() {
   // Use the data processing hook
   const {
     getSortedData,
-    getSortedLeagueData,
-    getSortedCountryData,
     getSortedBlacklistData,
     getSortedOddsData,
     getSortedAnalysisResults,
@@ -1427,8 +1374,6 @@ function App() {
 
   // Use the analytics functions hook
   const {
-    getLeagueAnalytics: getLeagueAnalyticsService,
-    getCountryAnalytics: getCountryAnalyticsService,
     getTopTeams: getTopTeamsService,
   } = useAnalyticsFunctions(getDeduplicatedBetsForAnalysis);
 
@@ -1472,14 +1417,6 @@ function App() {
   // PDF Report Generation - using service function
   const generatePDFReport = async () => {
     return await generatePDFReportService();
-  };
-
-  const getLeagueAnalytics = () => {
-    return getLeagueAnalyticsService();
-  };
-
-  const getCountryAnalytics = () => {
-    return getCountryAnalyticsService();
   };
 
   const [analyzedInputSignature, setAnalyzedInputSignature] = useState(null);
@@ -2827,28 +2764,7 @@ function App() {
             />
           )}
 
-          {activeTab === "analytics" && (
-            <AnalyticsTab
-              handleAnalyticsSort={handleAnalyticsSort}
-              handleAnalyticsMultiSort={handleAnalyticsMultiSort}
-              analyticsSortConfig={analyticsSortConfig}
-              getSortedAnalyticsData={getSortedAnalyticsData}
-              expandedAnalyticsTeams={expandedAnalyticsTeams}
-              toggleAnalyticsTeamExpansion={toggleAnalyticsTeamExpansion}
-              bets={bets}
-            />
-          )}
-
-          {activeTab === "performance" && (
-            <PerformanceTab
-              handleLeagueSort={handleLeagueSort}
-              leagueSortConfig={leagueSortConfig}
-              getSortedLeagueData={getSortedLeagueDataLocal}
-              handleCountrySort={handleCountrySort}
-              countrySortConfig={countrySortConfig}
-              getSortedCountryData={getSortedCountryDataLocal}
-            />
-          )}
+          {activeTab === "performance" && <PerformanceTab history={dashboardHistory} />}
 
           {activeTab === "avoidTeams" && (
             <AvoidTeamsTab

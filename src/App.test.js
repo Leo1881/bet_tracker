@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import App from './App';
+import { useAppState } from './hooks/useAppState';
 import { fetchSheetData, fetchBlacklistedTeams, fetchTeamNotes } from './utils/fetchSheetData';
 
 jest.mock('./utils/fetchSheetData', () => ({
@@ -9,6 +10,15 @@ jest.mock('./utils/fetchSheetData', () => ({
   fetchBlacklistedTeams: jest.fn(),
   fetchTeamNotes: jest.fn(),
 }));
+
+jest.mock('./hooks/useAppState', () => {
+  const actual = jest.requireActual('./hooks/useAppState');
+  return {...actual, useAppState: jest.fn(actual.useAppState)};
+});
+
+beforeEach(() => {
+  useAppState.mockImplementation(jest.requireActual('./hooks/useAppState').useAppState);
+});
 
 test('renders initial loading skeleton', () => {
   const pending = new Promise(() => {});
@@ -44,6 +54,32 @@ test('applies and resets dashboard filters from the main app', async () => {
     expect(screen.getByText('0 active filters')).toBeInTheDocument();
     expect(overview.getByText('50.0%')).toBeInTheDocument();
   } finally {
+    global.fetch = priorFetch;
+  }
+});
+
+
+test('falls back from a restored Analytics selection and keeps Bet Analysis and Performance reachable', async () => {
+  const actual = jest.requireActual('./hooks/useAppState').useAppState;
+  useAppState.mockImplementation(() => {
+    const state = actual();
+    return {...state, activeTab: state.activeTab === 'data' ? 'analytics' : state.activeTab};
+  });
+  fetchSheetData.mockResolvedValue([]);
+  fetchBlacklistedTeams.mockResolvedValue([]);
+  fetchTeamNotes.mockResolvedValue([]);
+  const priorFetch = global.fetch;
+  global.fetch = jest.fn().mockResolvedValue({ok: true, json: async () => []});
+  try {
+    render(<App />);
+    expect(await screen.findByText('Apply Filters to View Data')).toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: 'Analytics', exact: true})).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', {name: 'Performance', exact: true}).at(-1));
+    expect(screen.getByRole('heading', {name: 'Performance'})).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', {name: 'Bet Analysis', exact: true}).at(-1));
+    expect(screen.getByRole('heading', {name: /Bet Analysis/i})).toBeInTheDocument();
+  } finally {
+    useAppState.mockImplementation(actual);
     global.fetch = priorFetch;
   }
 });
