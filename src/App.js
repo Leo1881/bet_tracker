@@ -97,7 +97,6 @@ function App() {
     activeTab: selectedTab,
     setActiveTab,
     dailyGamesLoading,
-    scoringAnalysisLoading,
     setScoringAnalysisLoading,
 
     // Sort configurations
@@ -2925,12 +2924,7 @@ function App() {
           )}
 
           {activeTab === "scoringAnalysis" && (
-            <ScoringAnalysisTab
-              analyzeScoringPatterns={analyzeScoringPatterns}
-              scoringAnalysisLoading={scoringAnalysisLoading}
-              scoringAnalysis={scoringAnalysis}
-              bets={bets}
-            />
+            <ScoringAnalysisTab bets={bets} isTeamBlacklisted={isTeamBlacklisted} />
           )}
 
           {activeTab === "lossPatterns" && <LossPatternsTab />}
