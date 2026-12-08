@@ -1,25 +1,72 @@
--- Read-only preflight. Run before migrating recommendation storage.
-BEGIN TRANSACTION READ ONLY;
--- Rows missing a reliable fixture identity must be resolved before migration.
-SELECT id, bet_id, date, country, league, home_team, away_team
-FROM betslip_recommendations
-WHERE date IS NULL OR COALESCE(trim(country),'')='' OR COALESCE(trim(league),'')=''
- OR COALESCE(trim(home_team),'')='' OR COALESCE(trim(away_team),'')='';
--- Identify repeated fixtures, preserving every original record ID and betslip.
-WITH normalized AS (
- SELECT *, lower(regexp_replace(trim(country),'[[:space:]]+',' ','g')) AS country_key,
- lower(regexp_replace(trim(league),'[[:space:]]+',' ','g')) AS league_key,
- lower(regexp_replace(trim(home_team),'[[:space:]]+',' ','g')) AS home_key,
- lower(regexp_replace(trim(away_team),'[[:space:]]+',' ','g')) AS away_key
- FROM betslip_recommendations
+-- Inspect legacy rows without changing schema or data.
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT to_regclass('recommendation_fixtures') AS existing_fixture_table,
+       to_regclass('recommendation_fixture_betslips') AS provisional_link_table;
+WITH stage AS (
+SELECT r.*, lower(trim(regexp_replace(country, '[[:space:]]+', ' ', 'g'))) AS ck,
+  lower(trim(regexp_replace(league, '[[:space:]]+', ' ', 'g'))) AS lk,
+  lower(trim(regexp_replace(home_team, '[[:space:]]+', ' ', 'g'))) AS hk,
+  lower(trim(regexp_replace(away_team, '[[:space:]]+', ' ', 'g'))) AS ak,
+  CASE lower(trim(actual_result))
+    WHEN 'home win' THEN 'home' WHEN 'away win' THEN 'away' WHEN 'draw' THEN 'draw'
+  END AS fixture_outcome,
+  CASE WHEN actual_home_score IS NOT NULL AND actual_away_score IS NOT NULL THEN
+    CASE WHEN actual_home_score > actual_away_score THEN 'home'
+         WHEN actual_home_score < actual_away_score THEN 'away' ELSE 'draw' END
+  END AS score_outcome,
+  COALESCE((SELECT jsonb_object_agg(key, value) FROM jsonb_each(jsonb_strip_nulls(to_jsonb(r)))
+    WHERE key IN ('odds1', 'odds2', 'oddsx', 'recommendation', 'confidence_score', 'reasoning', 'primary_recommendation', 'primary_confidence', 'primary_reasoning', 'secondary_recommendation', 'secondary_confidence', 'secondary_reasoning', 'tertiary_recommendation', 'tertiary_confidence', 'tertiary_reasoning', 'best_bet_recommendation', 'best_bet_confidence', 'best_bet_type', 'loss_rules_applied', 'model_score', 'risk_classification', 'evidence_classification', 'score_evidence', 'engine_version', 'market_odds', 'capture_kind')), '{}'::jsonb) AS prediction
+FROM betslip_recommendations r
+), groups AS (
+  SELECT date, ck, lk, hk, ak, count(*) AS rows, count(DISTINCT bet_id) AS slips,
+    array_agg(id ORDER BY id) AS legacy_row_ids,
+    count(DISTINCT prediction) AS prediction_variants,
+    (count(DISTINCT actual_home_score)>1 OR count(DISTINCT actual_away_score)>1
+  OR min(actual_home_score)<0 OR min(actual_away_score)<0
+  OR count(DISTINCT fixture_outcome)>1
+  OR (min(fixture_outcome) <> min(score_outcome)) IS TRUE) AS conflicting_scores
+  FROM stage WHERE NOT (date IS NULL OR NOT isfinite(date) OR coalesce(ck,'')='' OR coalesce(lk,'')=''
+    OR coalesce(hk,'')='' OR coalesce(ak,'')='' OR trim(bet_id)='') GROUP BY date, ck, lk, hk, ak
 )
-SELECT date,country_key,league_key,home_key,away_key,count(*) AS records,
- array_agg(id ORDER BY created_at NULLS LAST,id) AS original_ids,
- array_agg(DISTINCT bet_id) AS betslip_ids,
- count(DISTINCT jsonb_build_array(odds1,odds2,oddsx,primary_recommendation,primary_confidence,secondary_recommendation,secondary_confidence,tertiary_recommendation,tertiary_confidence,best_bet_recommendation,best_bet_confidence)) AS prediction_variants,
- count(DISTINCT jsonb_build_array(actual_home_score,actual_away_score)) FILTER (WHERE actual_home_score IS NOT NULL AND actual_away_score IS NOT NULL) AS score_variants
-FROM normalized
-GROUP BY date,country_key,league_key,home_key,away_key
-HAVING count(*)>1
-ORDER BY records DESC,date;
+SELECT
+  (SELECT count(*) FROM stage) AS legacy_rows,
+  (SELECT count(*) FROM stage WHERE date IS NULL OR NOT isfinite(date) OR coalesce(ck,'')='' OR coalesce(lk,'')=''
+    OR coalesce(hk,'')='' OR coalesce(ak,'')='' OR trim(bet_id)='') AS incomplete_rows,
+  (SELECT count(*) FROM groups) AS canonical_fixtures,
+  (SELECT coalesce(sum(rows),0) FROM groups) AS preserved_association_rows,
+  (SELECT coalesce(sum(slips),0) FROM groups) AS distinct_fixture_slip_pairs,
+  (SELECT count(*) FROM groups WHERE rows>1) AS duplicate_fixture_groups,
+  (SELECT count(*) FROM groups WHERE prediction_variants>1) AS ambiguous_prediction_groups,
+  (SELECT count(*) FROM groups WHERE conflicting_scores) AS conflicting_score_groups,
+  (SELECT array_agg(id ORDER BY id) FROM stage WHERE date IS NULL OR NOT isfinite(date) OR coalesce(ck,'')='' OR coalesce(lk,'')=''
+    OR coalesce(hk,'')='' OR coalesce(ak,'')='' OR trim(bet_id)='') AS incomplete_row_ids;
+WITH stage AS (
+SELECT r.*, lower(trim(regexp_replace(country, '[[:space:]]+', ' ', 'g'))) AS ck,
+  lower(trim(regexp_replace(league, '[[:space:]]+', ' ', 'g'))) AS lk,
+  lower(trim(regexp_replace(home_team, '[[:space:]]+', ' ', 'g'))) AS hk,
+  lower(trim(regexp_replace(away_team, '[[:space:]]+', ' ', 'g'))) AS ak,
+  CASE lower(trim(actual_result))
+    WHEN 'home win' THEN 'home' WHEN 'away win' THEN 'away' WHEN 'draw' THEN 'draw'
+  END AS fixture_outcome,
+  CASE WHEN actual_home_score IS NOT NULL AND actual_away_score IS NOT NULL THEN
+    CASE WHEN actual_home_score > actual_away_score THEN 'home'
+         WHEN actual_home_score < actual_away_score THEN 'away' ELSE 'draw' END
+  END AS score_outcome,
+  COALESCE((SELECT jsonb_object_agg(key, value) FROM jsonb_each(jsonb_strip_nulls(to_jsonb(r)))
+    WHERE key IN ('odds1', 'odds2', 'oddsx', 'recommendation', 'confidence_score', 'reasoning', 'primary_recommendation', 'primary_confidence', 'primary_reasoning', 'secondary_recommendation', 'secondary_confidence', 'secondary_reasoning', 'tertiary_recommendation', 'tertiary_confidence', 'tertiary_reasoning', 'best_bet_recommendation', 'best_bet_confidence', 'best_bet_type', 'loss_rules_applied', 'model_score', 'risk_classification', 'evidence_classification', 'score_evidence', 'engine_version', 'market_odds', 'capture_kind')), '{}'::jsonb) AS prediction
+FROM betslip_recommendations r
+)
+SELECT date, ck, lk, hk, ak, array_agg(id ORDER BY id) AS legacy_row_ids,
+  count(DISTINCT bet_id) AS distinct_slips, count(DISTINCT prediction) AS prediction_variants,
+  (count(DISTINCT actual_home_score)>1 OR count(DISTINCT actual_away_score)>1
+  OR min(actual_home_score)<0 OR min(actual_away_score)<0
+  OR count(DISTINCT fixture_outcome)>1
+  OR (min(fixture_outcome) <> min(score_outcome)) IS TRUE) AS conflicting_scores
+FROM stage WHERE NOT (date IS NULL OR NOT isfinite(date) OR coalesce(ck,'')='' OR coalesce(lk,'')=''
+    OR coalesce(hk,'')='' OR coalesce(ak,'')='' OR trim(bet_id)='')
+GROUP BY date, ck, lk, hk, ak HAVING count(*)>1 OR (count(DISTINCT actual_home_score)>1 OR count(DISTINCT actual_away_score)>1
+  OR min(actual_home_score)<0 OR min(actual_away_score)<0
+  OR count(DISTINCT fixture_outcome)>1
+  OR (min(fixture_outcome) <> min(score_outcome)) IS TRUE)
+ORDER BY date, ck, lk, hk, ak;
 COMMIT;

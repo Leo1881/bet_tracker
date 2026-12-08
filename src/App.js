@@ -1,3 +1,4 @@
+import { normalizeFixtureDate } from "./utils/fixtureDate";
 import { prepareBetslipUpload } from "./utils/betslipUpload";
 import { evaluateFixtureRecommendations } from "./services/recommendationEngineService";
 import { parseFinalScore } from "./services/historicalMatchService";
@@ -1750,12 +1751,18 @@ function App() {
 
   // New flow: save current betslip to betslip_recommendations (no link to old recommendation_tracking)
   const buildUploadRows = () => {
+    const fixtureKey = (date, betId, country, league, home, away) => JSON.stringify([
+      normalizeFixtureDate(date, betId),
+      ...[country, league, home, away].map(value => String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ")),
+    ]);
+    const betId = analysisResults?.[0]?.BET_ID;
+    const byFixture = new Map(betRecommendations.map(rec =>
+      [fixtureKey(rec.date, betId, rec.country, rec.league, rec.home_team, rec.away_team), rec]));
     return (analysisResults || [])
         .map((result) => {
-          const match1 = `${result.HOME_TEAM} vs ${result.AWAY_TEAM}`;
-          const full = betRecommendations.find(
-            (rec) => rec.match === match1,
-          );
+          const full = byFixture.get(fixtureKey(
+            result.DATE, betId, result.COUNTRY, result.LEAGUE, result.HOME_TEAM, result.AWAY_TEAM,
+          ));
           if (!full) return null;
           return {
             date: result.DATE,
@@ -1801,6 +1808,12 @@ function App() {
             best_bet_confidence:
               full.bestBet?.recommendation?.confidence ?? null,
             best_bet_type: full.bestBet?.type ?? null,
+            model_score: full.bestBet?.recommendation?.modelScore ?? full.bestBet?.recommendation?.confidence,
+            market_odds: full.bestBet?.actualMarketOdds ?? null,
+            risk_classification: full.bestBet?.riskLevel,
+            evidence_classification: full.bestBet?.evidenceRisk,
+            score_evidence: full.bestBet?.recommendation?.scoreEvidence,
+            engine_version: "recommendation-v2@a6225f4",
             loss_rules_applied: (full.lossRuleNotes || []).length > 0,
           };
         })

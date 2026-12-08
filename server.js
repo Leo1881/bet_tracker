@@ -1,3 +1,4 @@
+const {originalPrediction, fixtureJoin, settledProspective, projectFixture} = require("./backend/fixturePersistence.cjs");
 const express = require("express");
 const { Pool } = require("pg");
 const path = require("path");
@@ -795,77 +796,45 @@ app.post("/api/betslip-recommendations", async (req, res) => {
     if ((upload.lateOriginal || upload.retrospective) && confirm_past_fixtures !== true) {
       return res.status(400).json({error: "Confirm the past fixtures before uploading."});
     }
-    const parseNum = (v) => {
-      if (v === undefined || v === null || v === "") return null;
-      const n = parseFloat(v);
-      return isNaN(n) ? null : n;
-    };
+    const identity = (row) => [row.date, row.country, row.league, row.home_team, row.away_team];
+    if (upload.rows.some(row => identity(row).some(value => typeof value !== "string" || !value.trim()))) {
+      return res.status(400).json({error: "Fixture date, country, competition and both teams are required."});
+    }
     const sid = betslip_id || `betslip_${Date.now()}`;
-    const insert = `
-      INSERT INTO betslip_recommendations (
-        bet_id, betslip_id, game_id, date, country, league, home_team, away_team, team_included,
-        bet_type, bet_selection, odds1, odds2, oddsx,
-        recommendation, confidence_score, reasoning,
-        primary_recommendation, primary_confidence, primary_reasoning,
-        secondary_recommendation, secondary_confidence, secondary_reasoning,
-        tertiary_recommendation, tertiary_confidence, tertiary_reasoning,
-        best_bet_recommendation, best_bet_confidence, best_bet_type,
-        loss_rules_applied, capture_kind, recommendation_generated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32)
-      ON CONFLICT (bet_id, country, league, bet_type, bet_selection, team_included) DO NOTHING
-    `;
     client = await pool.connect();
     await client.query("BEGIN");
-    // Serialize uploads of the same slip, including keys with nullable columns.
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [bet_id]);
+    // Cross-slip uploads can overlap in any order. Use one lock for fixture capture.
+    await client.query("SELECT pg_advisory_xact_lock(54116, 1)");
     let stored = 0;
-    for (const r of upload.rows) {
-      const existing = await client.query(
-        `SELECT 1 FROM betslip_recommendations
-         WHERE bet_id = $1 AND country IS NOT DISTINCT FROM $2 AND league IS NOT DISTINCT FROM $3
-           AND bet_type IS NOT DISTINCT FROM $4 AND bet_selection IS NOT DISTINCT FROM $5
-           AND team_included IS NOT DISTINCT FROM $6 LIMIT 1`,
-        [bet_id, r.country ?? null, r.league ?? null, r.bet_type ?? null,
-          r.bet_selection ?? null, r.team_included ?? null],
+    for (const row of upload.rows) {
+      const key = identity(row);
+      const inserted = await client.query(
+        `INSERT INTO recommendation_fixtures
+           (fixture_date,country_key,league_key,home_key,away_key,original_prediction)
+         VALUES ($1,recommendation_fixture_key($2),recommendation_fixture_key($3),
+                 recommendation_fixture_key($4),recommendation_fixture_key($5),$6)
+         ON CONFLICT (fixture_date,country_key,league_key,home_key,away_key) DO NOTHING
+         RETURNING id`,
+        [...key, originalPrediction(row, upload.generatedAt)],
       );
-      if (existing.rowCount) continue;
-      const gameId = `${r.date}_${(r.home_team || "").replace(/\s/g, "_")}_${(r.away_team || "").replace(/\s/g, "_")}`;
-      const result = await client.query(insert, [
-        bet_id,
-        sid,
-        gameId,
-        r.date,
-        r.country ?? null,
-        r.league ?? null,
-        r.home_team ?? null,
-        r.away_team ?? null,
-        r.team_included ?? null,
-        r.bet_type ?? null,
-        r.bet_selection ?? null,
-        parseNum(r.odds1),
-        parseNum(r.odds2),
-        parseNum(r.oddsx),
-        r.recommendation ?? null,
-        parseNum(r.confidence_score),
-        r.reasoning ?? null,
-        r.primary_recommendation ?? null,
-        parseNum(r.primary_confidence),
-        r.primary_reasoning ?? null,
-        r.secondary_recommendation ?? null,
-        parseNum(r.secondary_confidence),
-        r.secondary_reasoning ?? null,
-        r.tertiary_recommendation ?? null,
-        parseNum(r.tertiary_confidence),
-        r.tertiary_reasoning ?? null,
-        r.best_bet_recommendation ?? null,
-        parseNum(r.best_bet_confidence),
-        r.best_bet_type ?? null,
-        !!r.loss_rules_applied,
-        r.capture_kind,
-        upload.generatedAt,
-      ]);
-      stored += result.rowCount;
+      const fixture = inserted.rows[0] ?? (await client.query(
+        `SELECT id FROM recommendation_fixtures
+         WHERE (fixture_date,country_key,league_key,home_key,away_key) =
+           ($1,recommendation_fixture_key($2),recommendation_fixture_key($3),
+            recommendation_fixture_key($4),recommendation_fixture_key($5))`,
+        key,
+      )).rows[0];
+      const gameId = `${row.date}_${row.home_team.replace(/\s/g, "_")}_${row.away_team.replace(/\s/g, "_")}`;
+      const association = await client.query(
+        `INSERT INTO betslip_recommendations
+           (fixture_id,bet_id,betslip_id,game_id,date,country,league,home_team,away_team,
+            team_included,bet_type,bet_selection,capture_kind,recommendation_generated_at)
+         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14
+         WHERE NOT EXISTS (SELECT 1 FROM betslip_recommendations WHERE fixture_id=$1 AND bet_id=$2::varchar)`,
+        [fixture.id, bet_id, sid, gameId, ...key, row.team_included ?? null,
+          row.bet_type ?? null, row.bet_selection ?? null, row.capture_kind, upload.generatedAt],
+      );
+      stored += association.rowCount;
     }
     await client.query("COMMIT");
     res.json({success: true, bet_id, stored, skipped: upload.rows.length - stored});
@@ -911,7 +880,7 @@ function evaluateRecommendation(rec, homeTeam, awayTeam, homeScore, awayScore, a
   if (recLower.includes("no clear")) return null;
   if (recLower.includes("avoid")) return null;
 
-  const normalize = (v) => (v == null ? "" : String(v).trim().toLowerCase());
+  const normalize = (v) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
   const normRec = (s) =>
     normalize(s)
       .replace(/\s+(to\s+)?win$/, "")
@@ -972,14 +941,14 @@ function evaluateRecommendation(rec, homeTeam, awayTeam, homeScore, awayScore, a
 app.get("/api/betslip-recommendations", async (req, res) => {
   try {
     const { bet_id } = req.query;
-    let query = `SELECT * FROM betslip_recommendations ORDER BY date DESC, id DESC`;
+    let query = `${fixtureJoin} ORDER BY r.date DESC, r.id DESC`;
     const params = [];
     if (bet_id) {
-      query = `SELECT * FROM betslip_recommendations WHERE bet_id = $1 ORDER BY date ASC, id ASC`;
+      query = `${fixtureJoin} WHERE r.bet_id = $1 ORDER BY r.date ASC, r.id ASC`;
       params.push(bet_id);
     }
     const result = await pool.query(query, params);
-    const rows = result.rows.map((row) => {
+    const rows = result.rows.map(projectFixture).map((row) => {
       const hs = row.actual_home_score != null ? Number(row.actual_home_score) : null;
       const as = row.actual_away_score != null ? Number(row.actual_away_score) : null;
       const primary = row.primary_recommendation ?? row.recommendation;
@@ -1012,23 +981,11 @@ function classifyRecommendationMarket(rec) {
 // Tier accuracy / scoreboard: evaluate system picks (P/S/T + Best Bet + AI) vs match outcome
 app.get("/api/betslip-recommendations/tier-accuracy", async (req, res) => {
   try {
-    const result = await pool.query(
-      `SELECT date, home_team, away_team,
-              primary_recommendation, secondary_recommendation, tertiary_recommendation, recommendation,
-              best_bet_recommendation, ai_pick, ai_skip,
-              actual_result, actual_home_score, actual_away_score
-       FROM betslip_recommendations
-       WHERE actual_result IS NOT NULL AND TRIM(actual_result) != ''
-         AND (capture_kind IS NULL OR capture_kind = 'live')`
-    );
-    const normalize = (v) => (v == null ? "" : String(v).trim().toLowerCase());
-    const normRec = (s) => normalize(s).replace(/\s+(to\s+)?win$/, "").replace(/\s+avoid$/, "").replace(/\s+fc\.?\s*$/i, "").trim();
-
-    // Dedupe by game (same game can appear on multiple betslips) — keep richest AI/best_bet if present
-    const gameKey = (r) => `${normRec(r.home_team)}|${normRec(r.away_team)}|${r.date}`;
+    const result = await pool.query(settledProspective);
+    const normalize = value => String(value ?? "").trim().toLowerCase();
     const byGame = new Map();
-    for (const r of result.rows) {
-      const k = gameKey(r);
+    for (const r of result.rows.map(projectFixture)) {
+      const k = r.fixture_id;
       const prev = byGame.get(k);
       if (!prev) {
         byGame.set(k, r);
@@ -1128,23 +1085,11 @@ app.get("/api/betslip-recommendations/tier-accuracy", async (req, res) => {
 // Segmented hit rates for ranking nudges (market × country/league)
 app.get("/api/betslip-recommendations/calibration", async (req, res) => {
   try {
-    const result = await pool.query(
-      `SELECT date, country, league, home_team, away_team,
-              primary_recommendation, secondary_recommendation, tertiary_recommendation, recommendation,
-              best_bet_recommendation,
-              actual_result, actual_home_score, actual_away_score
-       FROM betslip_recommendations
-       WHERE actual_result IS NOT NULL AND TRIM(actual_result) != ''
-         AND (capture_kind IS NULL OR capture_kind = 'live')`
-    );
-    const normalize = (v) => (v == null ? "" : String(v).trim().toLowerCase());
-    const normKey = (v) => normalize(v).replace(/\s+/g, " ");
-    const gameKey = (r) =>
-      `${normKey(r.home_team)}|${normKey(r.away_team)}|${r.date}`;
-
+    const result = await pool.query(settledProspective);
+    const normKey = (value) => String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
     const byGame = new Map();
-    for (const r of result.rows) {
-      const k = gameKey(r);
+    for (const r of result.rows.map(projectFixture)) {
+      const k = r.fixture_id;
       const prev = byGame.get(k);
       if (!prev) {
         byGame.set(k, r);
@@ -1320,7 +1265,7 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
       return res.status(400).json({ error: "Invalid request: need bet_id and results array" });
     }
     const rows = await pool.query(
-      `SELECT id, bet_id, country, league, bet_type, bet_selection, team_included, home_team, away_team FROM betslip_recommendations WHERE bet_id = $1`,
+      `SELECT id, fixture_id, to_char(date, 'YYYY-MM-DD') AS date, bet_id, country, league, bet_type, bet_selection, team_included, home_team, away_team FROM betslip_recommendations WHERE bet_id = $1 ORDER BY id`,
       [bet_id]
     );
     const normalize = (v) => {
@@ -1373,7 +1318,7 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
     };
     const resultMap = new Map();
     const fallbackRows = []; // { home, away, result } from Sheet1 - match by iterating
-    const resultsByIndex = []; // [result|null, ...] - match by row position when Sheet1 and DB have same order
+    const {normalizeFixtureDate} = await import("./src/utils/fixtureDate.js");
     let rowsWithResult = 0;
     let rowsWithHomeAway = 0;
     for (let i = 0; i < results.length; i++) {
@@ -1390,34 +1335,34 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
       const away = normalize(row.away_team ?? row.AWAY_TEAM);
       if (home || away) rowsWithHomeAway++;
       const val = (resVal !== undefined && resVal !== null && String(resVal).trim() !== "") ? String(resVal).trim() : null;
-      const parseScore = (s) => { const n = parseInt(String(s || ""), 10); return isNaN(n) ? null : n; };
+      const parseScore = (s) => /^\d+$/.test(String(s ?? "").trim()) && Number(s) <= 2147483647 ? Number(s) : null;
       const hs = parseScore(row.home_score ?? row.HOME_SCORE);
       const as = parseScore(row.away_score ?? row.AWAY_SCORE);
-      if (val) {
+      const rawDate = row.date ?? row.DATE;
+      const date = normalizeFixtureDate(rawDate, bet_id);
+      const match = val ? {
+        date, invalidDate: Boolean(String(rawDate ?? "").trim() && !date), home, away, country: normalize(row.country ?? row.COUNTRY),
+        league: normalize(row.league ?? row.LEAGUE), result: val, home_score: hs, away_score: as,
+      } : null;
+      if (match) {
         rowsWithResult++;
-        resultMap.set(key, { result: val, home_score: hs, away_score: as });
-        if (home || away) {
-          const h = canonicalTeam(row.home_team ?? row.HOME_TEAM);
-          const a = canonicalTeam(row.away_team ?? row.AWAY_TEAM);
-          fallbackRows.push({ home, away, result: val, home_score: hs, away_score: as });
-          fallbackRows.push({ home: h, away: a, result: val, home_score: hs, away_score: as });
-        }
+        if (!resultMap.has(key)) resultMap.set(key, []);
+        resultMap.get(key).push(match);
+        if (home && away) fallbackRows.push(match);
       }
-      resultsByIndex[i] = val ? { result: val, home_score: hs, away_score: as } : null;
     }
-    // Helper: find result + scores from fallbackRows by matching home|away
-    const findFallbackResult = (dbHome, dbAway) => {
-      const h = normalize(dbHome);
-      const a = normalize(dbAway);
-      const hc = canonicalTeam(dbHome);
-      const ac = canonicalTeam(dbAway);
-      for (const r of fallbackRows) {
-        if ((r.home === h && r.away === a) || (r.home === hc && r.away === ac) ||
-            (r.home === a && r.away === h) || (r.home === ac && r.away === hc)) {
-          return r;
-        }
-      }
-      return null;
+    const sameTeams = (candidate, rec) =>
+      canonicalTeam(candidate.home) === canonicalTeam(rec.home_team) &&
+      canonicalTeam(candidate.away) === canonicalTeam(rec.away_team);
+    const compatible = (candidate, rec) => {
+      if (candidate.invalidDate) return false;
+      if (candidate.country && normalize(rec.country) && candidate.country !== normalize(rec.country)) return false;
+      if (candidate.league && normalize(rec.league) && candidate.league !== normalize(rec.league)) return false;
+      if (candidate.date) return candidate.date === rec.date;
+      // An undated result cannot distinguish recurring fixtures on this slip.
+      return !rows.rows.some(other => other.date !== rec.date &&
+        canonicalTeam(other.home_team) === canonicalTeam(rec.home_team) &&
+        canonicalTeam(other.away_team) === canonicalTeam(rec.away_team));
     };
     // Debug: log first 2 Sheet1 keys and first 2 DB keys to diagnose matching
     const sampleResults = results.slice(0, 2).map((r) => ({
@@ -1434,19 +1379,10 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
     console.log("[Compare] Sample DB keys:", JSON.stringify(sampleDb));
     console.log("[Compare] FallbackRows size:", fallbackRows.length, "ResultMap size:", resultMap.size);
     let updated = 0;
+    let conflicts = 0;
     const unmatched = [];
     const matchTrace = [];
-    // Index match: when same count AND first row matches (validates same order)
-    const firstDbMatch = rows.rows.length > 0 && results.length > 0 && (() => {
-      const dbH = normalize(rows.rows[0].home_team);
-      const dbA = normalize(rows.rows[0].away_team);
-      const shH = normalize(results[0].home_team ?? results[0].HOME_TEAM);
-      const shA = normalize(results[0].away_team ?? results[0].AWAY_TEAM);
-      return (dbH === shH && dbA === shA) || (dbH === canonicalTeam(results[0].home_team ?? results[0].HOME_TEAM) && dbA === canonicalTeam(results[0].away_team ?? results[0].AWAY_TEAM));
-    })();
-    const useIndexMatch = results.length === rows.rows.length && firstDbMatch;
-    for (let i = 0; i < rows.rows.length; i++) {
-      const rec = rows.rows[i];
+    for (const rec of rows.rows) {
       const key = [
         normalize(rec.country),
         normalize(rec.league),
@@ -1454,13 +1390,15 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
         normalize(rec.bet_selection),
         normalize(rec.team_included),
       ].join("|");
-      let matchVal = resultMap.get(key);
-      if (!matchVal && rec.home_team && rec.away_team) {
-        matchVal = findFallbackResult(rec.home_team, rec.away_team);
-      }
-      if (!matchVal && useIndexMatch && resultsByIndex[i]) {
-        matchVal = resultsByIndex[i];
-      }
+      const exact = (resultMap.get(key) ?? []).filter(candidate => compatible(candidate, rec) &&
+        ((!candidate.home && !candidate.away) || sameTeams(candidate, rec)));
+      const fallback = fallbackRows.filter(candidate => compatible(candidate, rec) && sameTeams(candidate, rec));
+      const candidates = exact.length ? exact : fallback;
+      const matchVal = candidates.length && candidates.every(candidate =>
+        candidate.result === candidates[0].result &&
+        candidate.home_score === candidates[0].home_score &&
+        candidate.away_score === candidates[0].away_score) ? candidates[0] : null;
+      if (candidates.length > 1 && !matchVal) conflicts++;
       const actualResult = matchVal?.result ?? (typeof matchVal === "string" ? matchVal : null);
       const actualHomeScore = matchVal?.home_score ?? null;
       const actualAwayScore = matchVal?.away_score ?? null;
@@ -1470,7 +1408,6 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
           dbNorm: `${normalize(rec.home_team)}|${normalize(rec.away_team)}`,
           dbCanon: `${canonicalTeam(rec.home_team)}|${canonicalTeam(rec.away_team)}`,
           found: !!actualResult,
-          byIndex: useIndexMatch && !!resultsByIndex[i],
         });
       }
       if (!actualResult && rec.home_team && rec.away_team && unmatched.length < 5) {
@@ -1481,17 +1418,39 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
         });
       }
       if (actualResult) {
-        await pool.query(
-          `UPDATE betslip_recommendations SET actual_result = $1, actual_home_score = $2, actual_away_score = $3, result_updated_at = NOW(), updated_at = NOW() WHERE id = $4`,
-          [actualResult, actualHomeScore, actualAwayScore, rec.id]
+        const saved = await pool.query(
+          `WITH final_score AS (
+             UPDATE recommendation_fixtures
+             SET actual_home_score = COALESCE(actual_home_score, $2::int),
+                 actual_away_score = COALESCE(actual_away_score, $3::int)
+             WHERE id = $5 AND $2::int IS NOT NULL AND $3::int IS NOT NULL
+               AND (actual_home_score IS NULL OR actual_home_score = $2)
+               AND (actual_away_score IS NULL OR actual_away_score = $3)
+               AND NOT EXISTS (
+                 SELECT 1 FROM betslip_recommendations
+                 WHERE fixture_id=$5 AND
+                   ((actual_home_score IS NOT NULL AND actual_home_score <> $2) OR
+                    (actual_away_score IS NOT NULL AND actual_away_score <> $3))
+               )
+             RETURNING id
+           )
+           UPDATE betslip_recommendations
+           SET actual_result = COALESCE(NULLIF(TRIM(actual_result), ''), $1),
+               actual_home_score = COALESCE(actual_home_score, CASE WHEN EXISTS (SELECT 1 FROM final_score) THEN $2::int END),
+               actual_away_score = COALESCE(actual_away_score, CASE WHEN EXISTS (SELECT 1 FROM final_score) THEN $3::int END),
+               result_updated_at = NOW(), updated_at = NOW()
+           WHERE id = $4 AND ($2::int IS NULL OR $3::int IS NULL OR EXISTS (SELECT 1 FROM final_score))`,
+          [actualResult, actualHomeScore, actualAwayScore, rec.id, rec.fixture_id],
         );
-        updated++;
+        updated += saved.rowCount;
+        if (!saved.rowCount) conflicts++;
       }
     }
     res.json({
       success: true,
       bet_id,
       updated,
+      conflicts,
       total: rows.rows.length,
       debug: {
         sampleSheet1: sampleResults,
@@ -1501,9 +1460,6 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
         rowsWithResult,
         rowsWithHomeAway,
         totalSheetRows: results.length,
-        useIndexMatch,
-        firstDbMatch,
-        resultsWithResultCount: resultsByIndex.filter(Boolean).length,
         fallbackRowsSample: fallbackRows.slice(0, 8),
         matchTrace,
         unmatchedSample: unmatched,

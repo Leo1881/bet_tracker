@@ -27,6 +27,7 @@ const toComparisonRow = (row) => {
               }
             }
             return {
+              date: row.DATE ?? row.date,
               country: getRowVal(row, "COUNTRY", "country", "Country"),
               league: getRowVal(row, "LEAGUE", "league", "League"),
               bet_type: getRowVal(row, "BET_TYPE", "bet_type", "Bet Type"),
@@ -342,7 +343,7 @@ const RecommendationAnalysisTab = ({
       alert(
         `Updated ${data.updated} of ${data.total} games.\n\n` +
         `Sent ${rowsForBet.length} rows from Sheet1 for this betslip.\n` +
-        hint
+        (data.conflicts ? `\n\n${data.conflicts} conflicting result records require review.` : "") + hint
       );
 
       // Refresh stored results after comparison
@@ -821,7 +822,7 @@ const RecommendationAnalysisTab = ({
                       {match.capture_kind === "retrospective" && <span className="block text-xs text-gray-400">Retrospective recommendation</span>}
                     </td>
                     <td className="py-3 px-2 text-gray-300">
-                      {new Date(match.date).toLocaleDateString()}
+                      {new Date(match.date).toLocaleDateString(undefined, {timeZone: "UTC"})}
                     </td>
                     <td className="py-3 px-2 text-white">
                       <div className="space-y-1">
