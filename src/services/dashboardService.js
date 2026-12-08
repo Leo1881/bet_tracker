@@ -77,23 +77,30 @@ function normalizeMarket(row, home, away) {
   };
 }
 
+export function canonicalHistoricalIdentity(row, index) {
+  const date = normalizeFixtureDate(read(row, "DATE") ?? row.Date, read(row, "BET_ID"));
+  const countryLabel = clean(read(row, "COUNTRY"));
+  const leagueLabel = clean(read(row, "LEAGUE"));
+  const homeLabel = clean(read(row, "HOME_TEAM"));
+  const awayLabel = clean(read(row, "AWAY_TEAM"));
+  const [country, league, home, away] = [countryLabel, leagueLabel, homeLabel, awayLabel].map(normalize);
+  const fixtureKey = date && country && league && home && away ? keyOf(date, country, league, home, away) : null;
+  const {family, selection} = normalizeMarket(row, home, away);
+  const betType = normalize(family);
+  const betSelection = normalize(selection);
+  const marketLabel = family === "Over/Under" ? selection : [family, selection].filter(Boolean).join(" — ");
+  const marketKey = betType && betSelection ? keyOf(betType, betSelection) : null;
+  // Preserve rows whose fixture or selection identity cannot be verified.
+  const key = fixtureKey && marketKey ? keyOf(fixtureKey, marketKey) : keyOf(index);
+  return {key, fixtureKey, marketKey, marketLabel, date, betType, betSelection,
+    family, selection, country, countryLabel, league, leagueLabel, home, away, homeLabel, awayLabel};
+}
+
 export function prepareDashboardHistory(rows) {
   const groups = new Map();
   for (const [index, row] of rows.entries()) {
-    const date = normalizeFixtureDate(read(row, "DATE") ?? row.Date, read(row, "BET_ID"));
-    const countryLabel = clean(read(row, "COUNTRY"));
-    const leagueLabel = clean(read(row, "LEAGUE"));
-    const homeLabel = clean(read(row, "HOME_TEAM"));
-    const awayLabel = clean(read(row, "AWAY_TEAM"));
-    const [country, league, home, away] = [countryLabel, leagueLabel, homeLabel, awayLabel].map(normalize);
-    const fixtureKey = date && country && league && home && away ? keyOf(date, country, league, home, away) : null;
-    const {family, selection} = normalizeMarket(row, home, away);
-    const betType = normalize(family);
-    const betSelection = normalize(selection);
-    const marketLabel = family === "Over/Under" ? selection : [family, selection].filter(Boolean).join(" — ");
-    const marketKey = betType && betSelection ? keyOf(betType, betSelection) : null;
-    // Preserve rows whose fixture or selection identity cannot be verified.
-    const key = fixtureKey && marketKey ? keyOf(fixtureKey, marketKey) : keyOf(index);
+    const {home, away, homeLabel, awayLabel, ...identity} = canonicalHistoricalIdentity(row, index);
+    const {key, country, league} = identity;
     const outcome = normalizeOutcome(read(row, "RESULT"));
     const existing = groups.get(key);
     if (existing) {
@@ -102,8 +109,7 @@ export function prepareDashboardHistory(rows) {
     }
     const teamKeys = [home, away].filter(Boolean).map(team => keyOf(country, league, team));
     groups.set(key, {
-      key, fixtureKey, marketKey, marketLabel, date, betType, betSelection,
-      family, selection, country, countryLabel, league, leagueLabel, teamKeys,
+      ...identity, teamKeys,
       teamLabels: [homeLabel, awayLabel].filter(Boolean),
       outcomes: new Set([outcome]), row,
     });

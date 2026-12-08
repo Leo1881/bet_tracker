@@ -2868,7 +2868,10 @@ function App() {
             <ScoringAnalysisTab bets={bets} isTeamBlacklisted={isTeamBlacklisted} />
           )}
 
-          {activeTab === "lossPatterns" && <LossPatternsTab />}
+          {activeTab === "lossPatterns" && <LossPatternsTab history={dashboardHistory} bets={bets} onBetsRefresh={(sheetBets) => {
+            setBets(sheetBets);
+            setFilteredBets(sheetBets);
+          }} />}
           {activeTab === "winPatterns" && <WinPatternsTab />}
         </div>
       </div>
