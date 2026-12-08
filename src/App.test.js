@@ -59,11 +59,11 @@ test('applies and resets dashboard filters from the main app', async () => {
 });
 
 
-test('falls back from a restored Analytics selection and keeps Bet Analysis and Performance reachable', async () => {
+test.each(['analytics', 'odds', 'invalid-view'])('falls back from %s and keeps Bet Analysis and Performance reachable', async restoredTab => {
   const actual = jest.requireActual('./hooks/useAppState').useAppState;
   useAppState.mockImplementation(() => {
     const state = actual();
-    return {...state, activeTab: state.activeTab === 'data' ? 'analytics' : state.activeTab};
+    return {...state, activeTab: state.activeTab === 'data' ? restoredTab : state.activeTab};
   });
   fetchSheetData.mockResolvedValue([]);
   fetchBlacklistedTeams.mockResolvedValue([]);
@@ -74,6 +74,7 @@ test('falls back from a restored Analytics selection and keeps Bet Analysis and 
     render(<App />);
     expect(await screen.findByText('Apply Filters to View Data')).toBeInTheDocument();
     expect(screen.queryByRole('button', {name: 'Analytics', exact: true})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: 'Odds', exact: true})).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', {name: 'Performance', exact: true}).at(-1));
     expect(screen.getByRole('heading', {name: 'Performance'})).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', {name: 'Bet Analysis', exact: true}).at(-1));

@@ -13,7 +13,6 @@ export const createSortHandlers = (sortConfigs, setters) => {
   const {
     sortConfig,
     blacklistSortConfig,
-    oddsSortConfig,
     slipsSortConfig,
     analysisSortConfig,
     teamNotesSortConfig,
@@ -23,7 +22,6 @@ export const createSortHandlers = (sortConfigs, setters) => {
   const {
     setSortConfig,
     setBlacklistSortConfig,
-    setOddsSortConfig,
     setSlipsSortConfig,
     setAnalysisSortConfig,
     setTeamNotesSortConfig,
@@ -47,14 +45,6 @@ export const createSortHandlers = (sortConfigs, setters) => {
       direction = "desc";
     }
     setBlacklistSortConfig({ key, direction });
-  };
-
-  const handleOddsSort = (key) => {
-    let direction = "asc";
-    if (oddsSortConfig.key === key && oddsSortConfig.direction === "asc") {
-      direction = "desc";
-    }
-    setOddsSortConfig({ key, direction });
   };
 
   const handleSlipsSort = (key) => {
@@ -101,7 +91,6 @@ export const createSortHandlers = (sortConfigs, setters) => {
   return {
     handleSort,
     handleBlacklistSort,
-    handleOddsSort,
     handleSlipsSort,
     handleAnalysisSort,
     handleTeamNotesSort,

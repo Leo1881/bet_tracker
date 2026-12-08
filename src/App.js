@@ -19,12 +19,6 @@ import { useBetAnalysis } from "./hooks/useBetAnalysis";
 import { useQuery } from "./hooks/useQuery";
 import { usePDF } from "./hooks/usePDF";
 import { useAnalyticsFunctions } from "./hooks/useAnalyticsFunctions";
-import {
-  getOddsAnalytics as getOddsAnalyticsService,
-  getFilteredOddsAnalytics as getFilteredOddsAnalyticsService,
-  getBetsForOddsRange as getBetsForOddsRangeService,
-  getTeamOddsAnalytics as getTeamOddsAnalyticsService,
-} from "./services/oddsAnalyticsService";
 import { debugLog, debugVerdictLog } from "./utils/debug";
 import { buildHistoricalMatchHistory } from "./services/historicalMatchService";
 import { enrichAnalysisWithPreviousSeasonForm } from "./services/previousSeasonFormService";
@@ -41,11 +35,10 @@ import HistoricalDashboard from "./components/HistoricalDashboard";
 import {
   activeDashboardFilterCount, emptyDashboardFilters, filterDashboardHistory, prepareDashboardHistory,
 } from "./services/dashboardService";
-import TabNavigation from "./components/TabNavigation";
+import TabNavigation, { resolveActiveTab } from "./components/TabNavigation";
 import DataTab from "./components/DataTab";
 import PerformanceTab from "./components/PerformanceTab";
 import AvoidTeamsTab from "./components/AvoidTeamsTab";
-import OddsTab from "./components/OddsTab";
 import BetAnalysisTab from "./components/BetAnalysisTab";
 import RecommendationsTab from "./components/RecommendationsTab";
 import QueryTab from "./components/QueryTab";
@@ -104,8 +97,6 @@ function App() {
     setSortConfig,
     blacklistSortConfig,
     setBlacklistSortConfig,
-    oddsSortConfig,
-    setOddsSortConfig,
     analysisSortConfig,
     setAnalysisSortConfig,
     slipsSortConfig,
@@ -128,8 +119,6 @@ function App() {
     setQueryResults,
 
     // Expansion states
-    expandedOddsRanges,
-    setExpandedOddsRanges,
     expandedSlips,
     setExpandedSlips,
 
@@ -137,7 +126,7 @@ function App() {
     scoringAnalysis,
     setScoringAnalysis,
   } = useAppState();
-  const activeTab = selectedTab === "analytics" ? "data" : selectedTab;
+  const activeTab = resolveActiveTab(selectedTab);
   // Additional state not covered by useAppState
   const [storedPredictions, setStoredPredictions] = useState([]);
   const [isSavingBetslip, setIsSavingBetslip] = useState(false);
@@ -153,7 +142,6 @@ function App() {
   const {
     handleSort,
     handleBlacklistSort,
-    handleOddsSort,
     handleSlipsSort,
     handleAnalysisSort,
     handleTeamNotesSort,
@@ -161,7 +149,6 @@ function App() {
     {
       sortConfig,
       blacklistSortConfig,
-      oddsSortConfig,
       slipsSortConfig,
       analysisSortConfig,
       teamNotesSortConfig,
@@ -170,18 +157,12 @@ function App() {
     {
       setSortConfig,
       setBlacklistSortConfig,
-      setOddsSortConfig,
       setSlipsSortConfig,
       setAnalysisSortConfig,
       setTeamNotesSortConfig,
       setScoringSortConfig,
     },
   );
-
-  const getSortedOddsDataLocal = () => {
-    const oddsData = getOddsAnalytics();
-    return getSortedOddsData(oddsData, oddsSortConfig);
-  };
 
   // Local wrapper for getSortedData
   const getSortedAnalysisResultsLocal = () => {
@@ -196,34 +177,6 @@ function App() {
       filters.status,
       showCompletedSlips,
     );
-  };
-
-  // eslint-disable-next-line no-unused-vars
-  const getOddsAnalytics = () => {
-    return getOddsAnalyticsService(getDeduplicatedBetsForAnalysis);
-  };
-
-  const getFilteredOddsAnalytics = () => {
-    return getFilteredOddsAnalyticsService(bets);
-  };
-
-  const getBetsForOddsRange = (range) => {
-    const deduplicatedBets = getDeduplicatedBetsForAnalysis;
-    return getBetsForOddsRangeService(deduplicatedBets, range);
-  };
-
-  const getTeamOddsAnalytics = () => {
-    return getTeamOddsAnalyticsService(bets);
-  };
-
-  const toggleOddsRangeExpansion = (range) => {
-    const newExpanded = new Set(expandedOddsRanges);
-    if (newExpanded.has(range)) {
-      newExpanded.delete(range);
-    } else {
-      newExpanded.add(range);
-    }
-    setExpandedOddsRanges(newExpanded);
   };
 
   const toggleSlipExpansion = (betId) => {
@@ -1297,7 +1250,6 @@ function App() {
   const {
     getSortedData,
     getSortedBlacklistData,
-    getSortedOddsData,
     getSortedAnalysisResults,
     getSortedSlipsData,
     getSortedTeamNotesData,
@@ -2768,25 +2720,14 @@ function App() {
           {activeTab === "avoidTeams" && (
             <AvoidTeamsTab
               bets={bets}
+              history={dashboardHistory}
+              effectiveBlacklist={effectiveBlacklist}
+              manualBlacklist={blacklistedTeams}
+              dynamicAvoidList={dynamicAvoidList}
               onBetsRefresh={(sheetBets) => {
                 setBets(sheetBets);
                 setFilteredBets(sheetBets);
               }}
-            />
-          )}
-
-          {activeTab === "odds" && (
-            <OddsTab
-              handleOddsSort={handleOddsSort}
-              oddsSortConfig={oddsSortConfig}
-              getSortedOddsData={getSortedOddsDataLocal}
-              getFilteredOddsAnalytics={getFilteredOddsAnalytics}
-              expandedOddsRanges={expandedOddsRanges}
-              toggleOddsRangeExpansion={toggleOddsRangeExpansion}
-              getBetsForOddsRange={getBetsForOddsRange}
-              getTeamOddsAnalytics={getTeamOddsAnalytics}
-              formatDate={formatDateString}
-              getStatusColor={getStatusColorClass}
             />
           )}
 

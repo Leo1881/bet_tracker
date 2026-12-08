@@ -1,27 +1,34 @@
 import React, { useState } from "react";
 
+const tabs = [
+  { id: "betAnalysis", label: "Bet Analysis", icon: "📊" },
+  { id: "recommendations", label: "Bet Recommendations", icon: "🎯" },
+  { id: "teamUpload", label: "Team Upload", icon: "📤" },
+  { id: "quickLookup", label: "Quick Lookup", icon: "🔎" },
+  { id: "query", label: "Query", icon: "🔍" },
+  { id: "betSlips", label: "Bet Slips", icon: "📝" },
+  { id: "lossPatterns", label: "Loss Patterns", icon: "📉" },
+  { id: "winPatterns", label: "Win Patterns", icon: "📈" },
+  { id: "avoidTeams", label: "Avoid Teams", icon: "🚫" },
+  { id: "performance", label: "Performance", icon: "⚡" },
+  { id: "topTeams", label: "Top Teams", icon: "🏆" },
+  { id: "swOuCombo", label: "Combo", icon: "🔗" },
+  { id: "scoringAnalysis", label: "Scoring Analysis", icon: "⚽" },
+  { id: "predictionAccuracy", label: "Prediction Accuracy", icon: "🎯" },
+  { id: "recommendationAnalysis", label: "Recommendation Analysis", icon: "📋" },
+  { id: "data", label: "Data View", icon: "📊" },
+];
+
+const activeTabIds = new Set([...tabs.map(tab => tab.id), "dailyGames", "teamNotes"]);
+
+export function resolveActiveTab(tab) {
+  return activeTabIds.has(tab) ? tab : "data";
+}
+
 const TabNavigation = ({ activeTab, setActiveTab }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   
-  const tabs = [
-    { id: "betAnalysis", label: "Bet Analysis", icon: "📊" },
-    { id: "recommendations", label: "Bet Recommendations", icon: "🎯" },
-    { id: "teamUpload", label: "Team Upload", icon: "📤" },
-    { id: "quickLookup", label: "Quick Lookup", icon: "🔎" },
-    { id: "query", label: "Query", icon: "🔍" },
-    { id: "betSlips", label: "Bet Slips", icon: "📝" },
-    { id: "lossPatterns", label: "Loss Patterns", icon: "📉" },
-    { id: "winPatterns", label: "Win Patterns", icon: "📈" },
-    { id: "avoidTeams", label: "Avoid Teams", icon: "🚫" },
-    { id: "performance", label: "Performance", icon: "⚡" },
-    { id: "odds", label: "Odds", icon: "💰" },
-    { id: "topTeams", label: "Top Teams", icon: "🏆" },
-    { id: "swOuCombo", label: "Combo", icon: "🔗" },
-    { id: "scoringAnalysis", label: "Scoring Analysis", icon: "⚽" },
-    { id: "predictionAccuracy", label: "Prediction Accuracy", icon: "🎯" },
-    { id: "recommendationAnalysis", label: "Recommendation Analysis", icon: "📋" },
-    { id: "data", label: "Data View", icon: "📊" },
-  ];
+
 
   const activeTabData = tabs.find(tab => tab.id === activeTab);
 

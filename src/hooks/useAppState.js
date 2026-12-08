@@ -34,10 +34,6 @@ export const useAppState = () => {
     key: null,
     direction: "asc",
   });
-  const [oddsSortConfig, setOddsSortConfig] = useState({
-    key: null,
-    direction: "asc",
-  });
   const [analysisSortConfig, setAnalysisSortConfig] = useState({
     key: null,
     direction: "asc",
@@ -80,7 +76,6 @@ export const useAppState = () => {
   const [queryResults, setQueryResults] = useState([]);
 
   // Expansion states
-  const [expandedOddsRanges, setExpandedOddsRanges] = useState(new Set());
   const [expandedSlips, setExpandedSlips] = useState(new Set());
 
   // Analysis state
@@ -232,8 +227,6 @@ export const useAppState = () => {
     setSortConfig,
     blacklistSortConfig,
     setBlacklistSortConfig,
-    oddsSortConfig,
-    setOddsSortConfig,
     analysisSortConfig,
     setAnalysisSortConfig,
     slipsSortConfig,
@@ -256,8 +249,6 @@ export const useAppState = () => {
     setQueryResults,
 
     // Expansion states
-    expandedOddsRanges,
-    setExpandedOddsRanges,
     expandedSlips,
     setExpandedSlips,
 
