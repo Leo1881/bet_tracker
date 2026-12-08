@@ -2958,9 +2958,8 @@ function App() {
 
           {activeTab === "topTeams" && (
             <TopTeamsTab
-              getTopTeams={getTopTeams}
-              blacklistedTeams={blacklistedTeams}
-              isTeamBlacklisted={isTeamBlacklisted}
+              selections={dashboardHistory.selections}
+              blacklist={effectiveBlacklist}
             />
           )}
 

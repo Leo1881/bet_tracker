@@ -209,6 +209,14 @@ function addResult(groups, key, label, outcome) {
   groups.set(key, group);
 }
 
+// Dated selections use fixture, market and outcome as the deterministic
+// same-day tie-break when the source provides no verified completion order.
+export function compareDatedSelections(a, b) {
+  return compare(a.date, b.date) ||
+    compare(a.fixtureKey ?? "", b.fixtureKey ?? "") ||
+    compare(a.marketKey ?? "", b.marketKey ?? "") || compare(a.outcome, b.outcome);
+}
+
 export function summarizeDashboard(selections, minimumSample = defaultMinimumSample) {
   const outcomes = Object.fromEntries(Object.keys(outcomeLabels).map(outcome => [outcome, 0]));
   const fixtures = new Set();
@@ -232,9 +240,7 @@ export function summarizeDashboard(selections, minimumSample = defaultMinimumSam
 
   // Sheet history provides fixture dates. Break same-day ties by selection identity
   // (and outcome for incomplete identities) without implying completion order.
-  dated.sort((a, b) => compare(a.date, b.date) ||
-    compare(a.fixtureKey ?? "", b.fixtureKey ?? "") ||
-    compare(a.marketKey ?? "", b.marketKey ?? "") || compare(a.outcome, b.outcome));
+  dated.sort(compareDatedSelections);
   let longestStreak = 0;
   let streak = 0;
   const ambiguousDays = new Set();
