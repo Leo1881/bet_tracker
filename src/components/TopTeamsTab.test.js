@@ -43,3 +43,47 @@ test("filters, restores defaults, and lazily renders venue and recent market det
   expect(screen.getByRole("checkbox", {name: "Show blacklisted teams"})).not.toBeChecked();
   expect(screen.getByText("0 active filters")).toBeInTheDocument();
 });
+
+test("shows qualification reasons, applies all sample options, and resets the minimum to ten", () => {
+  const day = (month, index) => new Date(Date.UTC(2026, month, index + 1)).toISOString().slice(0, 10);
+  const rows = [
+    ["Small", 9, i => day(10, i)],
+    ["Old", 10, i => day(5, i)],
+    ["Undated", 10, () => "unresolved"],
+    ["Listed", 10, i => day(10, i)],
+    ["Current", 10, i => day(10, i)],
+  ].flatMap(([name, count, date]) => Array.from({length: count}, (_, index) => ({
+    DATE: date(index), COUNTRY: "ZA", LEAGUE: "Premier",
+    HOME_TEAM: name, AWAY_TEAM: "City", BET_TYPE: "Win", BET_SELECTION: "Home Win", RESULT: "Win",
+  })));
+  render(<TopTeamsTab selections={prepareDashboardHistory(rows).selections} blacklist={[{TEAM_NAME: "Listed"}]} />);
+
+  const threshold = screen.getByRole("combobox", {name: "Minimum settled sample"});
+  expect(threshold).toHaveValue("10");
+  expect(within(threshold).getAllByRole("option").map(option => option.value)).toEqual(["5", "10", "15", "20", "30", "50", "100"]);
+  const exclusions = within(screen.getByRole("group", {name: "Qualification exclusions"}));
+  for (const reason of ["Insufficient sample", "Outside activity window", "Missing dated evidence", "Blacklisted"]) {
+    expect(exclusions.getByText(reason).nextElementSibling).toHaveTextContent(/^1$/);
+  }
+  expect(screen.getByText("Small sample")).toBeInTheDocument();
+
+  fireEvent.change(threshold, {target: {value: "30"}});
+  expect(screen.getByText(/No matching teams qualify/)).toBeInTheDocument();
+  expect(exclusions.getByText(/Requires at least 30 settled selections/)).toBeInTheDocument();
+  expect(exclusions.getByText("Insufficient sample").nextElementSibling).toHaveTextContent(/^5$/);
+  expect(exclusions.getByText("Blacklisted").nextElementSibling).toHaveTextContent(/^0$/);
+
+  fireEvent.change(threshold, {target: {value: "5"}});
+  expect(screen.getByText("Very small sample")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", {name: "Reset filters"}));
+  expect(threshold).toHaveValue("10");
+  expect(screen.getByRole("combobox", {name: "Activity window"})).toHaveValue("90");
+  expect(screen.getByRole("status")).toHaveTextContent("1 qualifying of 5 matching teams");
+});
+
+test("shows moderate and larger samples alongside the settled counts", () => {
+  const rows = fixtureRows().filter(row => row.COUNTRY === "GB" || Number(row.DATE.slice(-2)) <= 20);
+  render(<TopTeamsTab selections={prepareDashboardHistory(rows).selections} blacklist={[]} />);
+  expect(screen.getAllByText("Moderate sample")).toHaveLength(2);
+  expect(screen.getAllByText("Larger sample")).toHaveLength(2);
+});

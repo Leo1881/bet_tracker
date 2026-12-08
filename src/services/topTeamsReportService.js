@@ -3,7 +3,7 @@ import { teamsMatch } from "../utils/teamNameUtils";
 
 export const topTeamsDefaults = Object.freeze({
   search: "", country: "", league: "", market: "", venue: "overall",
-  minimum: 30, days: 90, limit: 60, showBlacklisted: false,
+  minimum: 10, days: 90, limit: 60, showBlacklisted: false,
 });
 export const topTeamsDefaultSort = Object.freeze({key: "rank", direction: "asc"});
 export const topTeamsVenues = {overall: "All venues", home: "Home", away: "Away"};

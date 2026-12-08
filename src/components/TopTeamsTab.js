@@ -17,6 +17,37 @@ const columns = [
 ];
 const venueOptions = Object.entries(topTeamsVenues);
 
+const sampleThresholds = [5, 10, 15, 20, 30, 50, 100];
+
+function SampleSizeLabel({sample}) {
+  if (sample < 5) return null;
+  let label = "Larger sample";
+  if (sample < 10) label = "Very small sample";
+  else if (sample < 20) label = "Small sample";
+  else if (sample < 30) label = "Moderate sample";
+  return <span className="block text-xs text-gray-300">{label}</span>;
+}
+
+function QualificationExclusions({excluded, filters}) {
+  const reasons = [
+    ["Insufficient sample", excluded.sample, `Requires at least ${filters.minimum} settled selections in a matching market and venue.`],
+    ["Missing dated evidence", excluded.missingDates, "Requires dated settled selections in a market that meets the sample minimum."],
+    ["Outside activity window", excluded.inactivity, `Requires a qualifying market with activity within ${filters.days} days of the reference date.`],
+    ["Blacklisted", excluded.blacklist, "Enable Show blacklisted teams to include these teams."],
+  ];
+  return <div role="group" aria-label="Qualification exclusions" className="my-4 rounded-lg border border-white/20 p-3 text-sm text-gray-200">
+    <p className="font-semibold text-white">Qualification exclusions</p>
+    <p className="mt-1 text-gray-300">Each matching team is counted under its first unmet requirement.</p>
+    <dl className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {reasons.map(([label, count, detail]) => <div key={label}>
+        <dt>{label}</dt>
+        <dd className="font-semibold tabular-nums text-white">{count}</dd>
+        {count > 0 && <dd className="text-xs text-gray-300">{detail}</dd>}
+      </div>)}
+    </dl>
+  </div>;
+}
+
 function FilterSelect({label, value, options, onChange}) {
   return <label className="min-w-0 text-sm text-gray-200">
     {label}
@@ -53,6 +84,7 @@ function MarketDetails({team, current, filters}) {
             className={`min-w-0 rounded-lg border p-3 ${filters.venue === venue ? "border-sky-400/70" : "border-white/20"}`}>
             <h5 className="mb-2 font-semibold text-white">{label}</h5>
             <p className="text-sm text-gray-200">{stats.fixtures} fixtures · {stats.sample} settled · {stats.wins} W / {stats.losses} L</p>
+            <SampleSizeLabel sample={stats.sample} />
             <p className="text-sm text-gray-200">{percent(stats.winRate)} win rate · {percent(stats.wilson)} Wilson</p>
             <p className="text-sm text-gray-200">
               {score(stats.composite)} composite · {stats.volume} volume · {percent(stats.recent[0].winRate)} recent
@@ -95,7 +127,7 @@ function TeamRow({row, position, expanded, onToggle, filters, alternativeSort}) 
       <div role="cell" className="col-span-2 min-w-0 break-words text-sm font-semibold text-blue-200 xl:col-span-1">{market.label}</div>
       <Metric label="Win rate">{percent(stats.winRate)}</Metric>
       <Metric label="Wins / losses">{stats.wins} / {stats.losses}</Metric>
-      <Metric label="Settled selections">{stats.sample}</Metric>
+      <Metric label="Settled selections">{stats.sample}<SampleSizeLabel sample={stats.sample} /></Metric>
       <Metric label="Unique fixtures">{stats.fixtures}</Metric>
       <Metric label="Wilson">{percent(stats.wilson)}</Metric>
       <Metric label="Last 10">
@@ -184,7 +216,7 @@ export default function TopTeamsTab({selections, blacklist}) {
         <FilterSelect label="League" value={filters.league} options={[["", "All leagues"], ...options.leagues]} onChange={value => change("league", value)} />
         <FilterSelect label="Specific market" value={filters.market} options={[["", "Best qualifying market"], ...options.markets]} onChange={value => change("market", value)} />
         <FilterSelect label="Venue" value={filters.venue} options={venueOptions} onChange={value => change("venue", value)} />
-        <FilterSelect label="Minimum settled sample" value={filters.minimum} options={[10, 20, 30, 50, 100].map(value => [value, value])} onChange={value => change("minimum", Number(value))} />
+        <FilterSelect label="Minimum settled sample" value={filters.minimum} options={sampleThresholds.map(value => [value, value])} onChange={value => change("minimum", Number(value))} />
         <FilterSelect label="Activity window" value={filters.days} options={[[30, "30 days"], [60, "60 days"], [90, "90 days"], [180, "180 days"], ["", "All historical activity"]]} onChange={value => change("days", value ? Number(value) : null)} />
         <FilterSelect label="Ranking limit" value={filters.limit} options={[[20, "Top 20"], [40, "Top 40"], [60, "Top 60"], [100, "Top 100"], ["", "All qualifying teams"]]} onChange={value => change("limit", value ? Number(value) : null)} />
       </div>
@@ -202,8 +234,9 @@ export default function TopTeamsTab({selections, blacklist}) {
       </div>
     </div>
 
+    <QualificationExclusions excluded={ranking.excluded} filters={filters} />
     {!rows.length ? <p className="rounded-lg border border-white/20 p-4 text-gray-200">
-      {ranking.matching ? "No matching teams meet the sample, activity and visibility requirements." : "No teams match the selected filters."}
+      {ranking.matching ? "No matching teams qualify. The exclusion counts above show which requirements prevented them from appearing." : "No teams match the selected filters."}
     </p> : <>
       <div className="mb-3 grid gap-3 sm:grid-cols-2 xl:hidden">
         <FilterSelect label="Sort teams by" value={sort.key} options={columns.filter(([key]) => key)} onChange={sortBy} />

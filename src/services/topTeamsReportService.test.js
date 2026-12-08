@@ -153,11 +153,13 @@ test("ranks and sorts the entire eligible population before limiting, with deter
   expect(rankTopTeams(prepared([...data].reverse()), base).ranked.map(item => item.team.name)).toEqual(["Alpha", "Bravo", "Charlie", "Delta"]);
 });
 
-test("legacy Analytics and Bet Analysis ranking still groups broad markets and retains its smaller threshold", () => {
+test("legacy Analytics and Bet Analysis ranking still groups broad markets after the report default changes", () => {
   const source = rowsFor(10, {BET_TYPE: "Over 2.5", BET_SELECTION: "Over 2.5", TEAM_INCLUDED: "Over 2.5"});
   const legacy = getTopTeamsByBestMarket(source);
   expect(legacy.find(team => team.teamName === "United")).toMatchObject({bestMarket: "Over/Under", uniqueSelections: 10});
-  expect(rankTopTeams(prepared(source), topTeamsDefaults).ranked).toEqual([]);
+  const report = prepared(source);
+  expect(rankTopTeams(report, topTeamsDefaults).ranked).toHaveLength(2);
+  expect(rankTopTeams(report, filters({minimum: 30})).ranked).toEqual([]);
   expect(getTopTeamsByBestMarket(source)).toEqual(legacy);
 });
 
@@ -167,7 +169,7 @@ test("activity from the opposite venue cannot qualify a goals market", () => {
     ...rowsFor(30, goals),
     ...rowsFor(30, {...goals, HOME_TEAM: "City", AWAY_TEAM: "United"}, 130),
   ]);
-  const criteria = filters({search: "United", venue: "home"});
+  const criteria = filters({search: "United", venue: "home", minimum: 30});
   expect(rankTopTeams(report, criteria).excluded.inactivity).toBe(1);
   expect(rankTopTeams(report, {...criteria, venue: "away"}).ranked[0].stats.sample).toBe(30);
   expect(rankTopTeams(report, {...criteria, days: null}).ranked[0].stats.sample).toBe(30);
