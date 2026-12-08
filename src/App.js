@@ -7,7 +7,6 @@ import { getProposedBetVerdict as evaluateProposedBetVerdict } from "./services/
 import { marketPerformance } from "./services/recommendationEvidenceService";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { fetchNewBets, fetchSheetData } from "./utils/fetchSheetData";
-import { applyFilters } from "./utils/dataProcessingUtils";
 import { useAppState } from "./hooks/useAppState";
 import { useAnalytics } from "./hooks/useAnalytics";
 import { useSorting } from "./hooks/useSorting";
@@ -38,7 +37,10 @@ import {
   mergeAvoidLists,
 } from "./services/avoidListService";
 import "./App.css";
-import FilterControls from "./components/FilterControls";
+import HistoricalDashboard from "./components/HistoricalDashboard";
+import {
+  activeDashboardFilterCount, emptyDashboardFilters, filterDashboardHistory, prepareDashboardHistory,
+} from "./services/dashboardService";
 import TabNavigation from "./components/TabNavigation";
 import DataTab from "./components/DataTab";
 import AnalyticsTab from "./components/AnalyticsTab";
@@ -156,16 +158,6 @@ function App() {
     direction: "desc",
   });
 
-  const applyFiltersCallback = useCallback(() => {
-    const filtered = applyFilters(bets, filters);
-    setFilteredBets(filtered);
-  }, [bets, filters, setFilteredBets]);
-
-  // Apply filters when bets or filters change
-  useEffect(() => {
-    applyFiltersCallback();
-  }, [applyFiltersCallback]);
-
   // Use the sorting hook for all sort handlers
   const {
     handleSort,
@@ -221,10 +213,6 @@ function App() {
   };
 
   // Local wrapper for getSortedData
-  const getSortedDataLocal = () => {
-    return getSortedData(getDeduplicatedFilteredBets(), sortConfig);
-  };
-
   const getSortedAnalysisResultsLocal = () => {
     return getSortedAnalysisResults(analysisResults, analysisSortConfig);
   };
@@ -333,153 +321,34 @@ function App() {
     return result;
   };
 
-  // Handle filter changes and trigger data loading
-  const handleFilterChange = (filterType, value) => {
-    const newFilters = { ...filters, [filterType]: value };
+  const dashboardHistory = useMemo(() => prepareDashboardHistory(bets), [bets]);
+  const dashboardSelections = useMemo(
+    () => filterDashboardHistory(dashboardHistory, filters),
+    [dashboardHistory, filters],
+  );
+  const dashboardDataRows = useMemo(() => dashboardSelections.map(({row, outcome, conflictingOutcomes}) => {
+    const result = conflictingOutcomes
+      ? `Conflict (${conflictingOutcomes.join(" / ")})`
+      : outcome[0].toUpperCase() + outcome.slice(1);
+    return {...row, RESULT: result};
+  }), [dashboardSelections]);
+  const getDeduplicatedFilteredBets = useCallback(() => dashboardDataRows, [dashboardDataRows]);
 
-    // Clear league filter when country changes
-    if (filterType === "country") {
-      newFilters.league = "";
-    }
+  const handleFilterChange = useCallback((field, value) => {
+    const next = {...filters, [field]: value};
+    if (field === "country") next.league = "";
+    setFilters(next);
+    setDataViewLoaded(activeDashboardFilterCount(next) > 0);
+  }, [filters, setDataViewLoaded, setFilters]);
 
-    setFilters(newFilters);
+  const resetDashboardFilters = useCallback(() => {
+    setFilters(previous => ({...previous, ...emptyDashboardFilters}));
+    setDataViewLoaded(false);
+  }, [setDataViewLoaded, setFilters]);
 
-    // Check if any filters are now active
-    const hasFilters = Object.values(newFilters).some((val) => val !== "");
-    if (hasFilters && !dataViewLoaded) {
-      setDataViewLoaded(true);
-    }
-  };
-
-  // Get deduplicated filtered bets for stats cards
-  const getDeduplicatedFilteredBets = () => {
-    const deduplicatedBets = getDeduplicatedBetsForAnalysis;
-
-    // Apply the same filters as the main filteredBets
-    let filtered = [...deduplicatedBets];
-
-    if (filters.team) {
-      const teamLower = filters.team.toLowerCase();
-      filtered = filtered.filter(
-        (bet) =>
-          bet.TEAM_INCLUDED?.toLowerCase() === teamLower ||
-          bet.HOME_TEAM?.toLowerCase() === teamLower ||
-          bet.AWAY_TEAM?.toLowerCase() === teamLower,
-      );
-    }
-
-    if (filters.betType) {
-      filtered = filtered.filter((bet) =>
-        bet.BET_TYPE?.toLowerCase().includes(filters.betType.toLowerCase()),
-      );
-    }
-
-    if (filters.betSelection) {
-      filtered = filtered.filter((bet) =>
-        bet.BET_SELECTION?.toLowerCase().includes(
-          filters.betSelection.toLowerCase(),
-        ),
-      );
-    }
-
-    if (filters.country) {
-      filtered = filtered.filter((bet) =>
-        bet.COUNTRY?.toLowerCase().includes(filters.country.toLowerCase()),
-      );
-    }
-
-    if (filters.league) {
-      filtered = filtered.filter((bet) =>
-        bet.LEAGUE?.toLowerCase().includes(filters.league.toLowerCase()),
-      );
-    }
-
-    if (filters.result) {
-      filtered = filtered.filter((bet) =>
-        bet.RESULT?.toLowerCase().includes(filters.result.toLowerCase()),
-      );
-    }
-
-    if (filters.minWinRate || filters.maxWinRate) {
-      const teamStats = teamAnalytics;
-      const teamWinRates = {};
-
-      teamStats.forEach((team) => {
-        teamWinRates[team.team] = parseFloat(team.winRate);
-      });
-
-      filtered = filtered.filter((bet) => {
-        const teamName = bet.TEAM_INCLUDED || bet.HOME_TEAM || bet.AWAY_TEAM;
-        const winRate = teamWinRates[teamName] || 0;
-
-        if (filters.minWinRate && winRate < parseFloat(filters.minWinRate)) {
-          return false;
-        }
-        if (filters.maxWinRate && winRate > parseFloat(filters.maxWinRate)) {
-          return false;
-        }
-        return true;
-      });
-    }
-
-    return filtered;
-  };
-
-  // Stats cards: when team filter is set, stats show the filtered team's record.
-  // If user bet ON the filtered team: RESULT Win=team win, Loss=team loss.
-  // If user bet AGAINST them (TEAM_INCLUDED=opponent): RESULT Win=team loss, Loss=team win.
-  const getFilteredTeamStats = () => {
-    const filteredBets = getDeduplicatedFilteredBets();
-    if (!filters.team) {
-      const wins = filteredBets.filter((b) =>
-        b.RESULT?.toLowerCase().includes("win"),
-      ).length;
-      const losses = filteredBets.filter((b) =>
-        b.RESULT?.toLowerCase().includes("loss"),
-      ).length;
-      const pending = filteredBets.filter(
-        (b) =>
-          !b.RESULT ||
-          b.RESULT.trim() === "" ||
-          (b.RESULT || "").toLowerCase().includes("unknown"),
-      ).length;
-      const winRate =
-        wins + losses > 0 ? ((wins / (wins + losses)) * 100).toFixed(1) : "0.0";
-      return { filteredBets, wins, losses, pending, winRate };
-    }
-
-    const teamLower = filters.team.toLowerCase().trim();
-    const teamMatches = (name) => {
-      const n = (name || "").toLowerCase().trim();
-      return n === teamLower || n.includes(teamLower) || teamLower.includes(n);
-    };
-
-    let wins = 0;
-    let losses = 0;
-    let pending = 0;
-    filteredBets.forEach((b) => {
-      const r = (b.RESULT || "").toLowerCase().trim();
-      if (!r || r === "" || r.includes("unknown")) {
-        pending++;
-        return;
-      }
-      const userWon = r.includes("win");
-      const userLost = r.includes("loss");
-      const userBetOnFilteredTeam = teamMatches(b.TEAM_INCLUDED);
-
-      if (userBetOnFilteredTeam) {
-        wins += userWon ? 1 : 0;
-        losses += userLost ? 1 : 0;
-      } else {
-        wins += userLost ? 1 : 0;
-        losses += userWon ? 1 : 0;
-      }
-    });
-
-    const winRate =
-      wins + losses > 0 ? ((wins / (wins + losses)) * 100).toFixed(1) : "0.0";
-    return { filteredBets, wins, losses, pending, winRate };
-  };
+  const toggleDashboardFilters = useCallback(() => {
+    setShowFilters(previous => !previous);
+  }, [setShowFilters]);
 
   const dynamicAvoidList = useMemo(
     () => buildDynamicAvoidList(bets),
@@ -493,61 +362,6 @@ function App() {
   const isTeamBlacklisted = (teamName) =>
     isTeamNameBlacklisted(teamName, effectiveBlacklist);
 
-  const getUniqueValues = (field, context = {}) => {
-    const deduplicatedBets = getDeduplicatedBetsForAnalysis;
-    let values;
-
-    if (field === "TEAM_INCLUDED") {
-      // Include all teams: bet on (TEAM_INCLUDED), home team, away team
-      values = deduplicatedBets
-        .flatMap((bet) => [bet.TEAM_INCLUDED, bet.HOME_TEAM, bet.AWAY_TEAM])
-        .filter(Boolean);
-    } else {
-      values = deduplicatedBets.map((bet) => bet[field]).filter(Boolean);
-    }
-
-    // Apply context filtering
-    if (context.country && field === "LEAGUE") {
-      values = deduplicatedBets
-        .filter((bet) => bet.COUNTRY === context.country)
-        .map((bet) => bet[field])
-        .filter(Boolean);
-    }
-
-    debugLog(`Getting unique values for field: ${field}`, context);
-    debugLog(`Raw values:`, values);
-
-    // Filter out header row data
-    const filteredValues = values.filter((value) => {
-      const lowerValue = value.toLowerCase();
-      // Exclude common header names
-      if (
-        lowerValue === "team_included" ||
-        lowerValue === "home_team" ||
-        lowerValue === "away_team" ||
-        lowerValue === "team" ||
-        lowerValue === "team included" ||
-        lowerValue === "home team" ||
-        lowerValue === "away team" ||
-        lowerValue === "bet_type" ||
-        lowerValue === "bet selection" ||
-        lowerValue === "bet type" ||
-        lowerValue === "country" ||
-        lowerValue === "league" ||
-        lowerValue === "date" ||
-        lowerValue === "result" ||
-        lowerValue === "reason" ||
-        lowerValue === "odds1" ||
-        lowerValue === "odds2"
-      ) {
-        return false;
-      }
-      return true;
-    });
-
-    debugLog(`Filtered values for ${field}:`, filteredValues);
-    return [...new Set(filteredValues)].sort();
-  };
 
   // Confidence Scoring Functions
 
@@ -1543,6 +1357,11 @@ function App() {
     getSortedTeamNotesData,
   } = useDataProcessing(bets, filters);
 
+  const getSortedDataLocal = useCallback(
+    () => getSortedData(dashboardDataRows, sortConfig),
+    [dashboardDataRows, getSortedData, sortConfig],
+  );
+
   // Use the utility hook
   const {
     getStatusColorClass,
@@ -1610,9 +1429,7 @@ function App() {
   const {
     getLeagueAnalytics: getLeagueAnalyticsService,
     getCountryAnalytics: getCountryAnalyticsService,
-    getBestPerformers: getBestPerformersService,
     getTopTeams: getTopTeamsService,
-    getNewStatsCards: getNewStatsCardsService,
   } = useAnalyticsFunctions(getDeduplicatedBetsForAnalysis);
 
   // Query system functions - using service functions
@@ -1663,49 +1480,6 @@ function App() {
 
   const getCountryAnalytics = () => {
     return getCountryAnalyticsService();
-  };
-
-  const getBestPerformers = () => {
-    return getBestPerformersService();
-  };
-
-  const getNewStatsCards = () => {
-    return getNewStatsCardsService();
-  };
-
-  // Get best team for the currently filtered league/country
-  const getBestTeamForFilteredLeague = () => {
-    // Only show if both country and league filters are active
-    if (!filters.country || !filters.league) {
-      return null;
-    }
-
-    // Get filtered bets
-    const filteredBets = getDeduplicatedFilteredBets();
-
-    // Get top teams from filtered bets using the service function directly
-    const topTeams = getTopTeams(filteredBets);
-
-    // Filter teams to match the exact country and league
-    const teamsInLeague = topTeams.filter(
-      (team) =>
-        team.country === filters.country &&
-        team.league === filters.league &&
-        team.totalBets >= 3, // Minimum 3 bets for consideration
-    );
-
-    if (teamsInLeague.length === 0) {
-      return null;
-    }
-
-    // Sort by win rate (descending), then by total bets (descending)
-    const bestTeam = teamsInLeague.sort((a, b) => {
-      const winRateDiff = parseFloat(b.winRate) - parseFloat(a.winRate);
-      if (Math.abs(winRateDiff) > 5) return winRateDiff; // Significant difference
-      return b.totalBets - a.totalBets; // More bets = more reliable
-    })[0];
-
-    return bestTeam;
   };
 
   const [analyzedInputSignature, setAnalyzedInputSignature] = useState(null);
@@ -3027,139 +2801,14 @@ function App() {
           </h1>
         </div>
 
-        {/* Stats Cards - when team filter is set, Wins/Losses/Win Rate show the team's record */}
-        {(() => {
-          const stats = getFilteredTeamStats();
-          return (
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 md:gap-6 mb-6 md:mb-8">
-              <div className="bg-white/10 backdrop-blur-sm rounded-xl p-3 md:p-6 border border-white/20">
-                <div className="text-2xl font-bold text-white">
-                  {stats.filteredBets.length}
-                </div>
-                <div className="text-gray-300">Filtered Bets</div>
-              </div>
-              <div className="bg-white/10 backdrop-blur-sm rounded-xl p-3 md:p-6 border border-white/20">
-                <div className="text-2xl font-bold text-green-400">
-                  {stats.wins}
-                </div>
-                <div className="text-gray-300">Wins</div>
-              </div>
-              <div className="bg-white/10 backdrop-blur-sm rounded-xl p-3 md:p-6 border border-white/20">
-                <div className="text-2xl font-bold text-red-400">
-                  {stats.losses}
-                </div>
-                <div className="text-gray-300">Losses</div>
-              </div>
-              <div className="bg-white/10 backdrop-blur-sm rounded-xl p-3 md:p-6 border border-white/20">
-                <div className="text-2xl font-bold text-yellow-400">
-                  {stats.pending}
-                </div>
-                <div className="text-gray-300">Pending</div>
-              </div>
-              <div className="bg-white/10 backdrop-blur-sm rounded-xl p-3 md:p-6 border border-white/20 col-span-2 md:col-span-1">
-                <div className="text-2xl font-bold text-blue-400">
-                  {stats.winRate}%
-                </div>
-                <div className="text-gray-300">Win Rate</div>
-              </div>
-            </div>
-          );
-        })()}
-
-        {/* Analytics Cards */}
-        {(() => {
-          const newStats = getNewStatsCards();
-          const bestTeamForLeague = getBestTeamForFilteredLeague();
-          const showBestTeam = bestTeamForLeague !== null;
-
-          return (
-            <div
-              className={`grid grid-cols-2 md:grid-cols-2 ${showBestTeam ? "lg:grid-cols-5" : "lg:grid-cols-4"} gap-3 md:gap-6 mb-6`}
-            >
-              <div className="bg-white/10 backdrop-blur-sm rounded-xl p-3 md:p-6 border border-white/20">
-                <div className="text-sm md:text-lg font-bold text-green-400 mb-1 md:mb-2">
-                  Current Form
-                </div>
-                <div className="text-lg md:text-2xl font-bold text-white">
-                  {newStats.currentForm.sampleSize > 0
-                    ? `${newStats.currentForm.winRate}%`
-                    : "—"}
-                </div>
-                <div className="text-xs md:text-sm text-gray-300">
-                  Last {newStats.currentForm.sampleSize} bets
-                </div>
-              </div>
-              <div className="bg-white/10 backdrop-blur-sm rounded-xl p-3 md:p-6 border border-white/20">
-                <div className="text-sm md:text-lg font-bold text-blue-400 mb-1 md:mb-2">
-                  Best Bet Type
-                </div>
-                <div className="text-lg md:text-2xl font-bold text-white">
-                  {newStats.bestBetType ? newStats.bestBetType.name : "—"}
-                </div>
-                <div className="text-xs md:text-sm text-gray-300">
-                  {newStats.bestBetType
-                    ? `${newStats.bestBetType.winRate}% (${newStats.bestBetType.total} bets)`
-                    : "Need 5+ bets per type"}
-                </div>
-              </div>
-              <div className="bg-white/10 backdrop-blur-sm rounded-xl p-3 md:p-6 border border-white/20">
-                <div className="text-sm md:text-lg font-bold text-yellow-400 mb-1 md:mb-2">
-                  Longest Win Streak
-                </div>
-                <div className="text-lg md:text-2xl font-bold text-white">
-                  {newStats.longestWinStreak > 0
-                    ? `${newStats.longestWinStreak} wins`
-                    : "—"}
-                </div>
-                <div className="text-xs md:text-sm text-gray-300">
-                  Best consecutive wins
-                </div>
-              </div>
-              <div className="bg-white/10 backdrop-blur-sm rounded-xl p-3 md:p-6 border border-white/20">
-                <div className="text-sm md:text-lg font-bold text-red-400 mb-1 md:mb-2">
-                  Worst League
-                </div>
-                <div className="text-lg md:text-2xl font-bold text-white">
-                  {newStats.leaguesToAvoid
-                    ? newStats.leaguesToAvoid.leagueDisplay
-                    : "—"}
-                </div>
-                <div className="text-xs md:text-sm text-gray-300">
-                  {newStats.leaguesToAvoid
-                    ? `${newStats.leaguesToAvoid.winRate}% (${newStats.leaguesToAvoid.total} bets)${newStats.leaguesToAvoid.isAvoid ? " · Avoid" : ""}`
-                    : "Need 5+ bets in a league"}
-                </div>
-              </div>
-              {/* 5th card: Best Team for filtered league - only shows when filters are active */}
-              {showBestTeam && (
-                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-3 md:p-6 border border-white/20">
-                  <div className="text-sm md:text-lg font-bold text-purple-400 mb-1 md:mb-2">
-                    Best Team ({filters.league})
-                  </div>
-                  <div className="text-lg md:text-2xl font-bold text-white">
-                    {bestTeamForLeague.teamName || "N/A"}
-                  </div>
-                  <div className="text-xs md:text-sm text-gray-300">
-                    {bestTeamForLeague.winRate || 0}% Win Rate
-                  </div>
-                  <div className="text-xs text-gray-400 mt-1">
-                    {bestTeamForLeague.totalBets || 0} Bets
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })()}
-
-        <FilterControls
-          showFilters={showFilters}
-          setShowFilters={setShowFilters}
+        <HistoricalDashboard
+          history={dashboardHistory.selections}
+          selections={dashboardSelections}
           filters={filters}
-          handleFilterChange={handleFilterChange}
-          getUniqueValues={getUniqueValues}
-          getBestPerformers={getBestPerformers}
-          setFilters={setFilters}
-          setDataViewLoaded={setDataViewLoaded}
+          onFilterChange={handleFilterChange}
+          onReset={resetDashboardFilters}
+          expanded={showFilters}
+          onToggle={toggleDashboardFilters}
         />
 
         <TabNavigation activeTab={activeTab} setActiveTab={setActiveTab} />

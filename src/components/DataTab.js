@@ -111,6 +111,8 @@ const DataTab = ({
             improve performance by only loading data when needed.
           </p>
         </div>
+      ) : totalPages === 0 ? (
+        <p className="p-8 text-center text-gray-300">No historical selections match these filters.</p>
       ) : (
         <>
           {/* Desktop Table View */}
