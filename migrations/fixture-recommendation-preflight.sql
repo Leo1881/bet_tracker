@@ -1,4 +1,6 @@
 -- Inspect legacy rows without changing schema or data.
+-- Ambiguous groups here are raw disagreement counts. The RS17 preview reports
+-- reviewed source candidates and separately identifies unresolved blockers.
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SELECT to_regclass('recommendation_fixtures') AS existing_fixture_table,
        to_regclass('recommendation_fixture_betslips') AS provisional_link_table;

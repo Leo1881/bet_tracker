@@ -18,6 +18,7 @@ CREATE TABLE recommendation_fixtures (
  home_key TEXT NOT NULL CHECK (home_key <> ''),
  away_key TEXT NOT NULL CHECK (away_key <> ''),
  original_prediction JSONB NOT NULL,
+ reconciliation JSONB,
  actual_home_score INTEGER,
  actual_away_score INTEGER,
  UNIQUE (fixture_date,country_key,league_key,home_key,away_key)
@@ -38,6 +39,9 @@ SELECT r.*, lower(trim(regexp_replace(country, '[[:space:]]+', ' ', 'g'))) AS ck
   COALESCE((SELECT jsonb_object_agg(key, value) FROM jsonb_each(jsonb_strip_nulls(to_jsonb(r)))
     WHERE key IN ('odds1', 'odds2', 'oddsx', 'recommendation', 'confidence_score', 'reasoning', 'primary_recommendation', 'primary_confidence', 'primary_reasoning', 'secondary_recommendation', 'secondary_confidence', 'secondary_reasoning', 'tertiary_recommendation', 'tertiary_confidence', 'tertiary_reasoning', 'best_bet_recommendation', 'best_bet_confidence', 'best_bet_type', 'loss_rules_applied', 'model_score', 'risk_classification', 'evidence_classification', 'score_evidence', 'engine_version', 'market_odds', 'capture_kind')), '{}'::jsonb) AS prediction
 FROM betslip_recommendations r;
+CREATE TEMP TABLE IF NOT EXISTS fixture_reconciliation_choices (
+  source_row_id integer PRIMARY KEY, report jsonb NOT NULL
+) ON COMMIT DROP;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM fixture_stage WHERE date IS NULL OR NOT isfinite(date) OR coalesce(ck,'')='' OR coalesce(lk,'')=''
     OR coalesce(hk,'')='' OR coalesce(ak,'')='' OR trim(bet_id)='') THEN
@@ -49,19 +53,34 @@ DO $$ BEGIN
   OR (min(fixture_outcome) <> min(score_outcome)) IS TRUE) THEN
     RAISE EXCEPTION 'Conflicting fixture scores; review fixture preflight';
   END IF;
-  IF EXISTS (SELECT 1 FROM fixture_stage GROUP BY date, ck, lk, hk, ak HAVING count(DISTINCT prediction)>1) THEN
-    RAISE EXCEPTION 'Ambiguous original predictions; review fixture preflight';
+  IF EXISTS (
+    SELECT 1 FROM fixture_stage s
+    LEFT JOIN fixture_reconciliation_choices c ON c.source_row_id=s.id
+    GROUP BY date,ck,lk,hk,ak
+    HAVING count(c.source_row_id) <> CASE WHEN count(DISTINCT prediction)>1 THEN 1 ELSE 0 END
+  ) OR EXISTS (
+    SELECT 1 FROM fixture_reconciliation_choices c LEFT JOIN fixture_stage s ON s.id=c.source_row_id
+    WHERE s.id IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Ambiguous original predictions; exactly one reviewed source is required per group';
   END IF;
 END $$;
+WITH settled AS (
+  SELECT date,ck,lk,hk,ak,
+    max(actual_home_score) FILTER (WHERE actual_away_score IS NOT NULL) AS home_score,
+    max(actual_away_score) FILTER (WHERE actual_home_score IS NOT NULL) AS away_score
+  FROM fixture_stage GROUP BY date,ck,lk,hk,ak
+)
 INSERT INTO recommendation_fixtures
-  (fixture_date,country_key,league_key,home_key,away_key,original_prediction,actual_home_score,actual_away_score)
-SELECT date,ck,lk,hk,ak,
-  (array_agg(prediction || jsonb_strip_nulls(jsonb_build_object(
+  (fixture_date,country_key,league_key,home_key,away_key,original_prediction,reconciliation,actual_home_score,actual_away_score)
+SELECT DISTINCT ON (s.date,s.ck,s.lk,s.hk,s.ak) s.date,s.ck,s.lk,s.hk,s.ak,
+  s.prediction || jsonb_strip_nulls(jsonb_build_object(
     'recommendation_generated_at', to_jsonb(s)->'recommendation_generated_at'
-  )) ORDER BY created_at NULLS LAST,id))[1],
-  max(actual_home_score) FILTER (WHERE actual_away_score IS NOT NULL),
-  max(actual_away_score) FILTER (WHERE actual_home_score IS NOT NULL)
-FROM fixture_stage s GROUP BY date, ck, lk, hk, ak;
+  )), c.report, settled.home_score, settled.away_score
+FROM fixture_stage s
+JOIN settled USING (date,ck,lk,hk,ak)
+LEFT JOIN fixture_reconciliation_choices c ON c.source_row_id=s.id
+ORDER BY s.date,s.ck,s.lk,s.hk,s.ak,(c.source_row_id IS NULL),s.created_at NULLS LAST,s.id;
 
 ALTER TABLE betslip_recommendations ADD COLUMN fixture_id bigint REFERENCES recommendation_fixtures(id);
 UPDATE betslip_recommendations r SET fixture_id=f.id

@@ -85,6 +85,7 @@ function dedupeCalibrationTierEvents(rows) {
 
   for (const r of rows || []) {
     if (r.capture_kind && r.capture_kind !== "live") continue;
+    if (r.reconciliation?.prospective_eligible === false) continue;
     if (r.original_capture_kind && r.original_capture_kind !== "live") continue;
     if (!String(r.actual_result ?? "").trim() &&
         (r.actual_home_score == null || r.actual_away_score == null)) continue;

@@ -20,7 +20,7 @@ function originalPrediction(row, generatedAt) {
   return prediction;
 }
 
-const fixtureJoin = `SELECT r.*, f.original_prediction,
+const fixtureJoin = `SELECT r.*, f.original_prediction, f.reconciliation,
   to_char(f.fixture_date, 'YYYY-MM-DD') AS fixture_date_iso,
   f.actual_home_score AS fixture_home_score, f.actual_away_score AS fixture_away_score
   FROM betslip_recommendations r JOIN recommendation_fixtures f ON f.id = r.fixture_id`;
@@ -29,13 +29,14 @@ const settledProspective = `${fixtureJoin}
   WHERE (NULLIF(TRIM(r.actual_result), '') IS NOT NULL OR f.actual_home_score IS NOT NULL)
     AND COALESCE(r.capture_kind, 'live') = 'live'
     AND COALESCE(f.original_prediction->>'capture_kind', 'live') = 'live'
+    AND COALESCE((f.reconciliation->>'prospective_eligible')::boolean, true)
   ORDER BY r.id`;
 
 function projectFixture({original_prediction, fixture_date_iso, fixture_home_score, fixture_away_score, ...row}) {
   const {capture_kind, recommendation_generated_at, ...prediction} = original_prediction;
   return {
     ...row,
-    ...prediction,
+    ...Object.fromEntries(predictionFields.filter(key => key !== "capture_kind").map(key => [key, prediction[key] ?? null])),
     date: fixture_date_iso,
     original_capture_kind: capture_kind ?? null,
     original_recommendation_generated_at: recommendation_generated_at ?? null,
@@ -44,4 +45,4 @@ function projectFixture({original_prediction, fixture_date_iso, fixture_home_sco
   };
 }
 
-module.exports = {originalPrediction, fixtureJoin, settledProspective, projectFixture};
+module.exports = {predictionFields, originalPrediction, fixtureJoin, settledProspective, projectFixture};
