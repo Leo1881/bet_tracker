@@ -1,0 +1,58 @@
+const assert = require("node:assert/strict");
+const {test} = require("node:test");
+const {accuracyFilters, buildPredictionAccuracy} = require("./predictionAccuracy.cjs");
+
+function fixture(id, primary, overrides = {}) {
+  return {
+    fixture_id: id, fixture_date_iso: "2026-10-01", home_team: "York City", away_team: "York",
+    fixture_home_score: 2, fixture_away_score: 0, original_prediction: {primary_recommendation: primary},
+    ...overrides,
+  };
+}
+
+test("scores exact team identities, excludes pushes and unfinished fixtures, and keeps one pick per fixture", () => {
+  const report = buildPredictionAccuracy([
+    fixture("1", "York", {ai_pick: "York City"}),
+    fixture("1", "York", {actual_result: "Win"}),
+    fixture("2", "Over 2"),
+    fixture("3", "York City", {fixture_home_score: null, fixture_away_score: null}),
+    fixture("4", "York City", {fixture_home_score: null, fixture_away_score: null, actual_result: "Win"}),
+    fixture("5", "York City", {original_prediction: {recommendation: "York City to Win", secondary_recommendation: "Under 1.5"}}),
+    fixture("6", "No clear winner"),
+  ], accuracyFilters({}));
+  const {correct, incorrect, push, pending, unscorable, total, accuracy} = report.primary;
+  assert.deepEqual({correct, incorrect, push, pending, unscorable, total, accuracy},
+    {correct: 1, incorrect: 1, push: 1, pending: 1, unscorable: 1, total: 2, accuracy: 50});
+  assert.equal(report.fixtureCount, 5);
+  assert.deepEqual(report.pairs.ai, {total: 1, primaryCorrect: 0, alternativeCorrect: 1, alternativeOnly: 1, primaryOnly: 0});
+  assert.deepEqual(report.pairs.secondary, {total: 1, primaryCorrect: 1, alternativeCorrect: 0, alternativeOnly: 0, primaryOnly: 1});
+});
+
+test("handles explicit market tokens, conflicting evidence, and Primary market filtering", () => {
+  const report = buildPredictionAccuracy([
+    fixture("1", "1X", {ai_pick: "Draw"}),
+    fixture("1", "1X", {ai_pick: "York City"}),
+    fixture("2", "York or Draw"),
+    fixture("3", "12"),
+    fixture("4", "Away Win"),
+    fixture("5", "York or Draw"),
+    fixture("5", "York or Draw", {fixture_home_score: 1}),
+  ], accuracyFilters({market: "Double Chance"}));
+  assert.equal(report.primary.total, 2);
+  assert.equal(report.primary.correct, 1);
+  assert.equal(report.primary.unscorable, 1);
+  assert.equal(report.ai.unscorable, 1);
+  assert.equal(report.pairs.ai.total, 0);
+  assert.equal(report.fixtureCount, 3);
+});
+
+test("validates filters and paginates details without changing aggregate counts", () => {
+  for (const filters of [{from: "2026-02-30"}, {from: "2026-03-03", to: "2026-03-02"},
+    {market: "Other"}, {page: "0"}, {page: ["1"]}]) assert.equal(accuracyFilters(filters), null);
+  const rows = Array.from({length: 27}, (_, i) => fixture(String(i), "York City",
+    {fixture_date_iso: i === 0 ? "2026-09-01" : "2026-10-01"}));
+  const report = buildPredictionAccuracy(rows, accuracyFilters({from: "2026-10-01", page: "2"}));
+  assert.equal(report.primary.total, 26);
+  assert.equal(report.pages, 2);
+  assert.equal(report.fixtures.length, 1);
+});

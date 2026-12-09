@@ -25,11 +25,13 @@ const fixtureJoin = `SELECT r.*, f.original_prediction, f.reconciliation,
   f.actual_home_score AS fixture_home_score, f.actual_away_score AS fixture_away_score
   FROM betslip_recommendations r JOIN recommendation_fixtures f ON f.id = r.fixture_id`;
 
-const settledProspective = `${fixtureJoin}
-  WHERE (NULLIF(TRIM(r.actual_result), '') IS NOT NULL OR f.actual_home_score IS NOT NULL)
-    AND COALESCE(r.capture_kind, 'live') = 'live'
+const prospectiveFixtures = `${fixtureJoin}
+  WHERE COALESCE(r.capture_kind, 'live') = 'live'
     AND COALESCE(f.original_prediction->>'capture_kind', 'live') = 'live'
-    AND COALESCE((f.reconciliation->>'prospective_eligible')::boolean, true)
+    AND COALESCE((f.reconciliation->>'prospective_eligible')::boolean, true)`;
+
+const settledProspective = `${prospectiveFixtures}
+  AND (NULLIF(TRIM(r.actual_result), '') IS NOT NULL OR f.actual_home_score IS NOT NULL)
   ORDER BY r.id`;
 
 function projectFixture({original_prediction, fixture_date_iso, fixture_home_score, fixture_away_score, ...row}) {
@@ -45,4 +47,4 @@ function projectFixture({original_prediction, fixture_date_iso, fixture_home_sco
   };
 }
 
-module.exports = {predictionFields, originalPrediction, fixtureJoin, settledProspective, projectFixture};
+module.exports = {predictionFields, originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture};

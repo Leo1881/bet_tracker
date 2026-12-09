@@ -119,7 +119,14 @@ try {
   assert.deepEqual([b.actual_home_score,b.actual_away_score],[2,0]);
   const result = await request("/compare",{bet_id:"B",results:[{...final,bet_selection:"2",away_score:1}]});
   assert.equal(result.conflicts,1);
-  assert.equal((await request("/tier-accuracy")).primary.total,1);
+  const accuracy = await request("/tier-accuracy?from=2099-01-01&to=2099-01-01&market=Straight+Win");
+  assert.equal(accuracy.primary.total, 1);
+  assert.equal(accuracy.primary.correct, 1);
+  assert.equal(accuracy.primary.pending, 51);
+  assert.equal(accuracy.fixtureCount, 52);
+  assert.equal(accuracy.fixtures.length, 25);
+  assert.equal((await request("/tier-accuracy?to=2098-12-31")).fixtureCount, 0);
+  await request("/tier-accuracy?from=2099-02-30", undefined, "GET", 400);
   assert.equal((await request("/calibration")).markets["Straight Win"].total,1);
 
   const past = {...fixture(60),date:"2020-01-02"};
