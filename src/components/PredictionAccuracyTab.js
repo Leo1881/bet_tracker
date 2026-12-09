@@ -94,7 +94,7 @@ function AccuracyReport({report, onPage}) {
   const primary = report.primary;
   const marketRows = report.markets.filter(market => primary.byMarket[market]).map(market => {
     const stats = primary.byMarket[market];
-    return {key: market, values: [market, stats.correct, stats.total, rate(stats.accuracy)]};
+    return {key: market, values: [market, stats.correct, stats.incorrect, stats.total, rate(stats.accuracy)]};
   });
   return <div className="space-y-5">
     <section className="tracker-card">
@@ -111,7 +111,7 @@ function AccuracyReport({report, onPage}) {
     </section>
 
     {!!marketRows.length && <ScoringTable title="Primary accuracy by market"
-      headers={["Market", "Correct", "Settled", "Accuracy"]} rows={marketRows} />}
+      headers={["Market", "Correct", "Incorrect", "Settled", "Accuracy"]} rows={marketRows} />}
 
     <ScoringTable title="Accuracy by pick type" headers={["Pick type", "Correct", "Evaluated picks", "Accuracy", "Push", "Awaiting score", "Could not score"]}
       rows={Object.entries(labels).map(([key, label]) => {
