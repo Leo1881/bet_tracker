@@ -1,4 +1,4 @@
-import { Fragment, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchSheetData } from "../utils/fetchSheetData";
 import { validAvoidRefresh } from "../services/avoidReportService";
 import { performanceSampleLabel } from "../services/performanceReportService";
@@ -72,7 +72,10 @@ export default function WinPatternsTab({history, bets, onBetsRefresh}) {
   const [requested, setPage] = useState(1);
   const [expanded, setExpanded] = useState(() => new Set());
   const [refresh, setRefresh] = useState({loading: false, error: "", date: null});
-  const refreshing = useRef(false);
+  const refreshRequest = useRef(null);
+  useLayoutEffect(() => () => {
+    refreshRequest.current = null;
+  }, []);
   const id = useId();
   const {country, league, market, venue, search, days, from, to, view, marketType, geography, minimum, pageSize} = filters;
   const report = useMemo(() => prepareWinReport(history, bets), [history, bets]);
@@ -128,18 +131,21 @@ export default function WinPatternsTab({history, bets, onBetsRefresh}) {
   }
 
   async function refreshSheet() {
-    if (refreshing.current) return;
-    refreshing.current = true;
+    if (refreshRequest.current) return;
+    const request = {};
+    refreshRequest.current = request;
     setRefresh(previous => ({...previous, loading: true, error: ""}));
     try {
       const next = await fetchSheetData("Sheet1", {fallbackToDatabase: false});
+      if (refreshRequest.current !== request) return;
       if (!validAvoidRefresh(next)) throw new Error("Sheet1 returned an empty or invalid historical snapshot.");
       onBetsRefresh(next);
       setRefresh({loading: false, error: "", date: new Date()});
     } catch (error) {
+      if (refreshRequest.current !== request) return;
       setRefresh(previous => ({...previous, loading: false, error: error?.message || "Sheet1 refresh failed."}));
     } finally {
-      refreshing.current = false;
+      if (refreshRequest.current === request) refreshRequest.current = null;
     }
   }
 

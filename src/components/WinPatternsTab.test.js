@@ -96,3 +96,29 @@ test("refreshes with the parent update, guards concurrent requests and retains r
     expect(screen.getByRole("table", {name: "Win Patterns results"})).toHaveTextContent("Rovers");
   }
 });
+
+test("ignores a refresh from a previous visit to Win Patterns", async () => {
+  function SwitchableParent() {
+    const [bets, setBets] = useState(() => rows());
+    const [visible, setVisible] = useState(true);
+    return <>
+      <button type="button" onClick={() => setVisible(value => !value)}>Switch tab</button>
+      <output aria-label="Current snapshot">{bets[0].HOME_TEAM}</output>
+      {visible && tab(bets, setBets)}
+    </>;
+  }
+
+  let finishOlder;
+  fetchSheetData.mockImplementationOnce(() => new Promise(resolve => { finishOlder = resolve; }));
+  fetchSheetData.mockResolvedValueOnce(rows("Rovers"));
+
+  render(<SwitchableParent />);
+  fireEvent.click(screen.getByRole("button", {name: "Refresh from Sheet1"}));
+  fireEvent.click(screen.getByRole("button", {name: "Switch tab"}));
+  fireEvent.click(screen.getByRole("button", {name: "Switch tab"}));
+  fireEvent.click(screen.getByRole("button", {name: "Refresh from Sheet1"}));
+  await screen.findByText("Rovers");
+
+  await act(async () => finishOlder(rows("Albion")));
+  expect(screen.getByRole("status", {name: "Current snapshot"})).toHaveTextContent("Rovers");
+});
