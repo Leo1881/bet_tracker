@@ -120,4 +120,31 @@ does not call it. It remains available for historical comparisons.
   recipe and lift displays, pagination, details, refresh, failure retention,
   empty states, and return to Loss Patterns. At 390 px horizontal scrolling
   stayed inside the table region.
-- Current live Sheet1 reconciliation remains outstanding. VAL-01 remains separate.
+- A regression test covers overlapping refreshes across visits to Win Patterns.
+  A response from a previous visit can no longer replace the shared snapshot.
+
+## Live workbook reconciliation
+
+On December 9, 2026, a read-only Google Sheets connector snapshot of
+`Sheet1!A1:S26320` included 26,319 data rows. The reads returned the same
+workbook modification timestamp and used unformatted values, including
+numeric fixture dates. The Win and Loss Patterns report services agreed on
+canonical selection keys and binary totals overall and for sampled country,
+exact-market, home venue and last-30-day filters.
+
+| Measure | Win Patterns | Loss Patterns |
+| --- | ---: | ---: |
+| Settled selections | 7,483 | 7,483 |
+| Wins | 6,105 | 6,105 |
+| Losses | 1,378 | 1,378 |
+| Recorded win rate | 81.58% | 81.58% |
+
+Win Patterns counted 3,695 distinct winning fixtures. There were no unresolved
+dates or conflicting recorded outcomes. Verified fixture scores confirmed 6,030
+recorded wins and contradicted one. For 74 recorded wins a fixture score was
+available but the report could not determine the outcome for the recorded
+selection.
+
+The connector authenticated separately from the app. The backend service-account
+read still needs verification in an environment configured for the private
+workbook. VAL-01 remains separate.
