@@ -36,10 +36,12 @@ test("normalizes short dates across market rows and uses the fixture year", () =
     row(2, 0, {DATE: "2027-01-02", BET_TYPE: "Over/Under"}),
     row(0, 0, {DATE: "2026-01-02"}),
     row(2, 0, {DATE: "02-Jan"}),
+    row(2, 0, {DATE: "02-Jan", BET_ID: "invalid"}),
   ]);
-  expect(result.matches).toHaveLength(2);
+  expect(result.matches).toHaveLength(3);
+  expect(result.matches[2].normalizedDate).toBe("2025-01-02");
   expect(result.matches[0]).toMatchObject({DATE: short.DATE, BET_ID: short.BET_ID, normalizedDate: "2027-01-02"});
-  expect(result.diagnostics.invalidDates).toEqual([3]);
+  expect(result.diagnostics.invalidDates).toEqual([4]);
 });
 
 test("flags conflicts across full and shortened dates", () => {

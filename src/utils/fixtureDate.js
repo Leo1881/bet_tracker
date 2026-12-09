@@ -9,16 +9,20 @@ export function normalizeSheetsDateSerial(serial) {
   return new Date(sheetsEpoch + Math.floor(serial) * dayMilliseconds).toISOString().slice(0, 10);
 }
 
-// Use the fixture's calendar date. Booking IDs supply the year for DD-MMM.
+// Booking IDs supply the year for DD-MMM. Legacy rows with no ID use 2025.
 export function normalizeFixtureDate(value, betId) {
   if (typeof value === "number") return normalizeSheetsDateSerial(value);
   const input = String(value ?? "").trim();
   const short = input.match(/^(\d{1,2})-([a-z]{3})$/i);
   if (short) {
-    const anchor = String(betId ?? "").trim().match(/^(\d{4}\/\d{2}\/\d{2})\s*-\s*\d+$/);
-    const booked = anchor ? normalizeFixtureDate(anchor[1]) : null;
+    const id = String(betId ?? "").trim();
     const month = months.indexOf(short[2].toLowerCase()) + 1;
-    if (!booked || !month) return null;
+    if (!month) return null;
+    if (!id) return normalizeFixtureDate(`2025-${month}-${short[1]}`);
+
+    const anchor = id.match(/^(\d{4}\/\d{2}\/\d{2})\s*-\s*\d+$/);
+    const booked = anchor ? normalizeFixtureDate(anchor[1]) : null;
+    if (!booked) return null;
 
     let year = Number(booked.slice(0, 4));
     const bookedMonth = Number(booked.slice(5, 7));

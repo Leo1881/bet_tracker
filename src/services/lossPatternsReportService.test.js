@@ -117,7 +117,7 @@ test.each([
 test("monthly and recent evidence use normalized years, exclude unresolved dates and respect date scope", () => {
   const report = prepare([
     row({DATE: "1-Oct", BET_ID: "2025/10/01 - 2"}), row({DATE: "1-Oct", BET_ID: "2026/10/01 - 1"}),
-    row({DATE: "1-Oct", BET_ID: ""}),
+    row({DATE: "1-Oct", BET_ID: ""}), row({DATE: "1-Oct", BET_ID: "invalid"}),
     ...Array.from({length: 21}, (_, index) => row({DATE: date(index + 2), RESULT: index < 10 ? "Win" : "Loss"})),
   ]);
   expect(report.diagnostics.unresolvedDates).toBe(1);

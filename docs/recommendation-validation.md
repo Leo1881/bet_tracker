@@ -16,7 +16,7 @@ A full-input validation requires the original fixture batch and ordering, analys
 
 ## Typed Sheets dates (BV01)
 
-For new exports, retain the fixture date's typed value instead of exporting only its display text. The replay CLI also accepts a Google Sheets `spreadsheets.get` grid response for a single fixture tab. Request `sheets/data/rowData/values(formattedValue,effectiveValue/numberValue,effectiveFormat/numberFormat/type)`. This is the same input used by the live Sheet1 and Sheet3 imports. Only fixture dates with a DATE or DATE_TIME number format are converted from their serial value. Other cells keep their formatted values. In a fixture-record JSON array, DATE can also be the numeric Google Sheets serial. Existing full-date strings and supported booking anchors still work. A date-only display string without a usable anchor cannot reveal its year.
+For new exports, retain the fixture date's typed value instead of exporting only its display text. The replay CLI also accepts a Google Sheets `spreadsheets.get` grid response for a single fixture tab. Request `sheets/data/rowData/values(formattedValue,effectiveValue/numberValue,effectiveFormat/numberFormat/type)`. This is the same input used by the live Sheet1 and Sheet3 imports. Only fixture dates with a DATE or DATE_TIME number format are converted from their serial value. Other cells keep their formatted values. In a fixture-record JSON array, DATE can also be the numeric Google Sheets serial. Existing full-date strings and supported booking anchors still work. For legacy DD-MMM strings with a blank or missing booking ID, the date normalizer assumes 2025. A nonblank invalid booking ID leaves a yearless date unresolved.
 
 Compare a BV01 rerun with the original holdout using the same source snapshot, cutoff and engine. Repeating the holdout after widening its historical evidence does not provide an independent validation sample.
 
@@ -33,3 +33,30 @@ The output includes market-specific score bands, adjacent-band differences, rank
 Fixed-seed percentile intervals resample fixtures and, separately, competition blocks; the minimum is ten blocks. Paired DC12 contrasts use the same sampled fixtures under both scores, holding the competition multiplier fixed in the no-penalty counterfactual. The intervals remain descriptive. Competitions can share teams and cross-competition evidence, and overlapping training histories and prior holdout inspection limit inference. Sparse and single-outcome strata may have no usable AUC. Keep the replay and research files outside version control.
 
 For a new authorized snapshot, run the backend-only exporter described in [BV10 private Sheets migration](bv10-private-sheets.md). Saved grid snapshots and record arrays remain supported by replay.
+
+## VAL-01 workbook reconciliation
+
+The read-only Google Sheets connector captured `Sheet1!A1:S26320` with
+unformatted cell values and 67 manual blacklist entries from Sheet2 on
+December 9, 2026. All batches reported the same workbook modification
+timestamp. The following application report aggregates matched the branch
+baseline on the frozen input.
+
+| Report | Reconciled result |
+| --- | --- |
+| Dashboard | 26,319 source rows, 18,741 duplicate rows removed, 7,483 settled selections, 6,105 wins, 1,378 losses |
+| Top Teams | 52, 31, 15, 5, 0, 0 and 0 qualified at minimums 5, 10, 15, 20, 30, 50 and 100, respectively |
+| Combo | 38 qualified in Individual view and 23 in Joint view, using the default market and other filters |
+| Performance | All 7,483 settled selections reconciled across 405 leagues and 107 countries with the sample minimum removed |
+| Scoring Analysis | 4,187 scored fixtures, zero score conflicts, and zero unresolved dates |
+| Avoid Teams | 77 active entries and 342 teams meeting the default evidence filters |
+
+The BV01 replay with a December 1, 2026 holdout start matched byte for byte
+before and after VAL-01. It covered 91 holdout fixtures and 1,183 candidate
+events, with zero excluded dates. Regression tests use legacy text dates
+to verify the 2025 fallback, fixture deduplication, month grouping and
+chronological replay.
+
+The app backend export still requires verification in an environment
+configured with the private Sheets service account. The connector read
+authenticated independently.

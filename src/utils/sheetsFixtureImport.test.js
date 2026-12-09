@@ -77,3 +77,24 @@ test("replay filters same-day and future results after import normalization", ()
     ["2026-08-03", ["2026-08-01", "2026-08-02", "2026-08-02"]],
   ]);
 });
+
+test("legacy dates without a booking ID deduplicate and sort by the inferred calendar date in replay", () => {
+  const rows = importSheetsFixtureGrid(grid(
+    row(formatted("31-Dec")),
+    row(formatted("2025-12-31")),
+    row(formatted("01-Jan")),
+    row(formatted("01-Jan"), "2025/12/31 - 1", "C"),
+  ));
+  const {matches, diagnostics} = buildHistoricalMatchHistory(rows);
+  expect(matches.map(match => match.normalizedDate).sort()).toEqual(["2025-01-01", "2025-12-31", "2026-01-01"]);
+  expect(diagnostics.invalidDates).toEqual([]);
+  const seen = [];
+  replayRecommendations(rows, (prior, fixture) => {
+    seen.push([fixture.DATE.slice(0, 7), prior.map(match => match.DATE)]);
+    return null;
+  }, {holdoutStart: "2025-12-01", modelVersion: "BV01", holdoutOnly: true});
+  expect(seen).toEqual([
+    ["2025-12", ["2025-01-01"]],
+    ["2026-01", ["2025-01-01", "2025-12-31"]],
+  ]);
+});
