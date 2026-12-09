@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import App from './App';
+import { resolveActiveTab } from './components/TabNavigation';
 import { useAppState } from './hooks/useAppState';
 import { fetchSheetData, fetchBlacklistedTeams, fetchTeamNotes } from './utils/fetchSheetData';
 
@@ -59,7 +60,7 @@ test('applies and resets dashboard filters from the main app', async () => {
 });
 
 
-test.each(['analytics', 'odds', 'invalid-view'])('falls back from %s and keeps Bet Analysis and Performance reachable', async restoredTab => {
+test.each(['analytics', 'odds', 'invalid-view'])('falls back from %s and keeps Bet Recommendations and Performance reachable', async restoredTab => {
   const actual = jest.requireActual('./hooks/useAppState').useAppState;
   useAppState.mockImplementation(() => {
     const state = actual();
@@ -77,10 +78,18 @@ test.each(['analytics', 'odds', 'invalid-view'])('falls back from %s and keeps B
     expect(screen.queryByRole('button', {name: 'Odds', exact: true})).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', {name: 'Performance', exact: true}).at(-1));
     expect(screen.getByRole('heading', {name: 'Performance'})).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', {name: 'Bet Analysis', exact: true}).at(-1));
-    expect(screen.getByRole('heading', {name: /Bet Analysis/i})).toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: 'Bet Analysis', exact: true})).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', {name: /Bet Recommendations/i}).at(-1));
+    expect(screen.getByRole('heading', {name: /Bet Recommendations/i})).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: 'Fetch & Analyze New Bets'})).toBeEnabled();
+    expect(screen.getByRole('button', {name: 'Save Recommendations'})).toBeDisabled();
+    expect(screen.getByRole('button', {name: /Generate PDF Report/i})).toBeDisabled();
   } finally {
     useAppState.mockImplementation(actual);
     global.fetch = priorFetch;
   }
+});
+
+test('restores the old Bet Analysis tab selection as Bet Recommendations', () => {
+  expect(resolveActiveTab('betAnalysis')).toBe('recommendations');
 });

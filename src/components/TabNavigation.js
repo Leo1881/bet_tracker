@@ -1,7 +1,6 @@
 import React, { useId, useState } from "react";
 
 const tabs = [
-  { id: "betAnalysis", label: "Bet Analysis", icon: "📊" },
   { id: "recommendations", label: "Bet Recommendations", icon: "🎯" },
   { id: "teamUpload", label: "Team Upload", icon: "📤" },
   { id: "quickLookup", label: "Quick Lookup", icon: "🔎" },
@@ -22,6 +21,7 @@ const tabs = [
 const activeTabIds = new Set([...tabs.map(tab => tab.id), "dailyGames", "teamNotes"]);
 
 export function resolveActiveTab(tab) {
+  if (tab === "betAnalysis") return "recommendations";
   return activeTabIds.has(tab) ? tab : "data";
 }
 

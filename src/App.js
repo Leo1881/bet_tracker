@@ -2731,28 +2731,6 @@ function App() {
             />
           )}
 
-          {activeTab === "betAnalysis" && (
-            <BetAnalysisTab
-              analyzeNewBets={analyzeNewBets}
-              isAnalyzing={isAnalyzing}
-              generatePDFReport={generatePDFReport}
-              saveBetslipToDb={saveBetslipToDb}
-              isSavingBetslip={isSavingBetslip}
-              uploadStatus={uploadStatus}
-              analysisResults={analysisResults}
-              handleAnalysisSort={handleAnalysisSort}
-              analysisSortConfig={analysisSortConfig}
-              getSortedAnalysisResults={getSortedAnalysisResultsLocal}
-              formatDate={formatDateString}
-              getStatusColor={getStatusColorClass}
-              getPositionBadge={getPositionBadge}
-              isTeamInTop40={isTeamInTop40}
-              getTop40Ranking={getTop40Ranking}
-              getBetTypeAnalyticsForTeam={getBetTypeAnalyticsForTeam}
-              getTeamNotesForTeam={getTeamNotesForTeam}
-            />
-          )}
-
           {activeTab === "query" && (
             <QueryTab
               queryFilters={queryFilters}
@@ -2777,6 +2755,27 @@ function App() {
               recommendationSortPreference={recommendationSortPreference}
               setRecommendationSortPreference={setRecommendationSortPreference}
               deduplicatedBets={getDeduplicatedBetsForAnalysis}
+              analysisTools={(
+                <BetAnalysisTab
+                  analyzeNewBets={analyzeNewBets}
+                  isAnalyzing={isAnalyzing}
+                  generatePDFReport={generatePDFReport}
+                  saveBetslipToDb={saveBetslipToDb}
+                  isSavingBetslip={isSavingBetslip}
+                  uploadStatus={uploadStatus}
+                  analysisResults={analysisResults}
+                  handleAnalysisSort={handleAnalysisSort}
+                  analysisSortConfig={analysisSortConfig}
+                  getSortedAnalysisResults={getSortedAnalysisResultsLocal}
+                  formatDate={formatDateString}
+                  getStatusColor={getStatusColorClass}
+                  getPositionBadge={getPositionBadge}
+                  isTeamInTop40={isTeamInTop40}
+                  getTop40Ranking={getTop40Ranking}
+                  getBetTypeAnalyticsForTeam={getBetTypeAnalyticsForTeam}
+                  getTeamNotesForTeam={getTeamNotesForTeam}
+                />
+              )}
             />
           )}
 
