@@ -1,3 +1,4 @@
+import { verifiedMarketOutcome } from "./historicalSelectionOutcomeService";
 import { canonicalHistoricalIdentity, compareDatedSelections } from "./dashboardService";
 import { marketVenues } from "./topTeamsReportService";
 import { prepareScoringReport } from "./scoringReportService";
@@ -46,9 +47,10 @@ function collectAnnotations(rows) {
   rows.forEach((row, index) => {
     const identity = canonicalHistoricalIdentity(row, index);
     if (!byKey.has(identity.key)) byKey.set(identity.key, {
-      identity, reasons: new Map(), explicit: oddsValues(), home: oddsValues(), away: oddsValues(),
+      identity, sourceRows: 0, reasons: new Map(), explicit: oddsValues(), home: oddsValues(), away: oddsValues(),
     });
     const metadata = byKey.get(identity.key);
+    metadata.sourceRows++;
     const reason = clean(row.REASON ?? row.reason);
     if (reason) {
       const normalized = normalize(reason);
@@ -62,20 +64,20 @@ function collectAnnotations(rows) {
   return byKey;
 }
 
-function oddsFor(selection, metadata, supported) {
+function oddsFor(selection, metadata, supported, strictSidePrice) {
   const explicit = metadata?.explicit ?? oddsValues();
   const references = {
     home: [...(metadata?.home.prices ?? [])].sort((a, b) => a - b),
     away: [...(metadata?.away.prices ?? [])].sort((a, b) => a - b),
   };
-  const straight = selection.family === "Straight Win" && supported;
+  const straight = selection.family === "Straight Win" && ["Home", "Away"].includes(selection.selection) && supported;
   const fallback = straight ? metadata?.[selection.selection === "Home" ? "home" : "away"] : null;
-  const useExplicit = explicit.prices.size > 0 || explicit.invalid;
+  const useExplicit = !(strictSidePrice && straight) && (explicit.prices.size > 0 || explicit.invalid);
   const evidence = useExplicit ? explicit : fallback ?? explicit;
   const invalid = explicit.invalid || Boolean(fallback?.invalid);
   const ambiguous = evidence.prices.size > 1 || (!supported && (explicit.prices.size > 0 ||
     references.home.length > 0 || references.away.length > 0));
-  const price = supported && !ambiguous && evidence.prices.size === 1 ? [...evidence.prices][0] : null;
+  const price = supported && !ambiguous && (!strictSidePrice || !evidence.invalid) && evidence.prices.size === 1 ? [...evidence.prices][0] : null;
   return {
     price, references, invalid, ambiguous,
     source: price === null ? null : useExplicit ? "Recorded selection odds" : "Straight-win side odds",
@@ -86,6 +88,7 @@ export function classifyHistoricalLoss(selection, score) {
   if (!score || selection.outcome !== "loss") return null;
   const [home, away] = score;
   const market = selection.marketLabel;
+  const scoreOutcome = verifiedMarketOutcome({...selection, score});
   if (selection.family === "Straight Win" && ["Home", "Away"].includes(selection.selection)) {
     const margin = selection.selection === "Home" ? home - away : away - home;
     if (margin === 0) return {label: `${market} · Draw`, inconsistent: false};
@@ -93,8 +96,8 @@ export function classifyHistoricalLoss(selection, score) {
     return {label: `${market} · Score indicates a win`, inconsistent: true};
   }
   if (selection.family === "Double Chance" && ["1X", "X2", "12"].includes(selection.selection)) {
-    const outcomes = {"1X": [away > home, "Away victory"], "X2": [home > away, "Home victory"], "12": [home === away, "Draw"]};
-    const [lost, label] = outcomes[selection.selection];
+    const label = {"1X": "Away victory", X2: "Home victory", 12: "Draw"}[selection.selection];
+    const lost = scoreOutcome === "loss";
     return {label: `${market} · ${lost ? label : "Score indicates a win"}`, inconsistent: !lost};
   }
   const total = selection.family === "Over/Under" && selection.selection.match(supportedTotals);
@@ -103,13 +106,13 @@ export function classifyHistoricalLoss(selection, score) {
   const line = Number(lineText);
   const actual = home + away;
   const difference = actual - line;
-  const lost = direction === "Over" ? difference < 0 : difference > 0;
+  const lost = scoreOutcome === "loss";
   const label = lost ? (direction === "Over" ? "Below the line" : "Above the line")
     : difference === 0 ? "Score indicates a push" : "Score indicates a win";
   return {label: `${market} · ${label}`, inconsistent: !lost, actual, line, difference};
 }
 
-export function prepareLossReport(history, bets) {
+export function prepareSelectionReport(history, bets, {strictSidePrice = false, recognizeDraw = false} = {}) {
   const annotations = collectAnnotations(bets);
   const fixtures = new Map(prepareScoringReport(bets).classified.map(item => [item.key, item]));
   const countries = new Map();
@@ -124,7 +127,7 @@ export function prepareLossReport(history, bets) {
     const home = identity?.homeLabel ?? selection.teamLabels[0] ?? "";
     const away = identity?.awayLabel ?? selection.teamLabels[1] ?? "";
     const participantVenues = marketVenues(selection);
-    const supported = Boolean(participantVenues.length && marketKey);
+    const supported = Boolean(marketKey && (participantVenues.length || (recognizeDraw && selection.family === "Straight Win" && selection.selection === "Draw")));
     const verified = Boolean(fixtureKey && normalize(home) !== normalize(away));
     const participants = !verified ? [] : participantVenues.map(venue => {
       const name = venue === "home" ? home : away;
@@ -141,8 +144,8 @@ export function prepareLossReport(history, bets) {
     if (verified && settled(selection) && (!referenceDate || date > referenceDate)) referenceDate = date;
     const reasons = [...(meta?.reasons ?? [])].sort(([a], [b]) => compare(a, b));
     return {
-      ...selection, competition, verified, participants, supported, marketFamily, home, away, reasons, score,
-      scoreStatus: match?.status ?? "unverified", odds: oddsFor(selection, meta, supported),
+      ...selection, sourceRows: meta?.sourceRows ?? 1, competition, verified, participants, supported, marketFamily, home, away, reasons, score,
+      scoreStatus: match?.status ?? "unverified", odds: oddsFor(selection, meta, supported, strictSidePrice),
       mechanism: classifyHistoricalLoss(selection, score),
     };
   });
@@ -153,6 +156,10 @@ export function prepareLossReport(history, bets) {
     marketOptions: [["Market families", options(families)], ["Exact markets", options(markets)]],
     diagnostics: {...lossDiagnostics(records), raw: bets.length, duplicates: history.duplicatesRemoved},
   };
+}
+
+export function prepareLossReport(history, bets) {
+  return prepareSelectionReport(history, bets);
 }
 
 export function lossDiagnostics(records) {
@@ -234,7 +241,7 @@ export function lossStats(records) {
     rate: percent(losses, sample), interval: wilsonLossInterval(losses, sample)};
 }
 
-function oddsBucket(price) {
+export function oddsBucket(price) {
   if (price < 1.4) return "Below 1.40";
   if (price < 1.7) return "1.40 to below 1.70";
   if (price < 2) return "1.70 to below 2.00";

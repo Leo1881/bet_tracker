@@ -2872,7 +2872,10 @@ function App() {
             setBets(sheetBets);
             setFilteredBets(sheetBets);
           }} />}
-          {activeTab === "winPatterns" && <WinPatternsTab />}
+          {activeTab === "winPatterns" && <WinPatternsTab history={dashboardHistory} bets={bets} onBetsRefresh={(sheetBets) => {
+            setBets(sheetBets);
+            setFilteredBets(sheetBets);
+          }} />}
         </div>
       </div>
     </div>
