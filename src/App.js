@@ -2773,11 +2773,7 @@ function App() {
           )}
 
           {activeTab === "quickLookup" && (
-            <QuickLookupTab
-              scoringAnalysis={scoringAnalysis}
-              teamAnalytics={teamAnalytics}
-              bets={bets}
-            />
+            <QuickLookupTab selections={dashboardHistory.selections} blacklist={effectiveBlacklist} />
           )}
 
           {activeTab === "predictionAccuracy" && <PredictionAccuracyTab />}
