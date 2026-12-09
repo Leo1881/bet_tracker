@@ -2,7 +2,6 @@ import React, { useId, useState } from "react";
 
 const tabs = [
   { id: "recommendations", label: "Bet Recommendations", icon: "🎯" },
-  { id: "teamUpload", label: "Team Upload", icon: "📤" },
   { id: "quickLookup", label: "Quick Lookup", icon: "🔎" },
   { id: "query", label: "Query", icon: "🔍" },
   { id: "betSlips", label: "Bet Slips", icon: "📝" },

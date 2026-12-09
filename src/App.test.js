@@ -60,7 +60,7 @@ test('applies and resets dashboard filters from the main app', async () => {
 });
 
 
-test.each(['analytics', 'odds', 'invalid-view'])('falls back from %s and keeps Bet Recommendations and Performance reachable', async restoredTab => {
+test.each(['analytics', 'odds', 'teamUpload', 'invalid-view'])('falls back from %s and keeps Bet Recommendations and Performance reachable', async restoredTab => {
   const actual = jest.requireActual('./hooks/useAppState').useAppState;
   useAppState.mockImplementation(() => {
     const state = actual();
@@ -76,6 +76,9 @@ test.each(['analytics', 'odds', 'invalid-view'])('falls back from %s and keeps B
     expect(await screen.findByText('Apply Filters to View Data')).toBeInTheDocument();
     expect(screen.queryByRole('button', {name: 'Analytics', exact: true})).not.toBeInTheDocument();
     expect(screen.queryByRole('button', {name: 'Odds', exact: true})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: 'Team Upload', exact: true})).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', {name: 'Quick Lookup', exact: true}).at(-1));
+    expect(screen.getByRole('heading', {name: 'Quick Team Lookup'})).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', {name: 'Performance', exact: true}).at(-1));
     expect(screen.getByRole('heading', {name: 'Performance'})).toBeInTheDocument();
     expect(screen.queryByRole('button', {name: 'Bet Analysis', exact: true})).not.toBeInTheDocument();

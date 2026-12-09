@@ -50,7 +50,6 @@ import ScoringAnalysisTab from "./components/ScoringAnalysisTab";
 import PredictionAccuracyTab from "./components/PredictionAccuracyTab";
 import TeamNotesTab from "./components/TeamNotesTab";
 import RecommendationAnalysisTab from "./components/RecommendationAnalysisTab";
-import TeamUploadTab from "./components/TeamUploadTab";
 import QuickLookupTab from "./components/QuickLookupTab";
 import LossPatternsTab from "./components/LossPatternsTab";
 import WinPatternsTab from "./components/WinPatternsTab";
@@ -1280,7 +1279,6 @@ function App() {
   const {
     analyzeNewBets: analyzeNewBetsService,
     findPreviousMatchups: findPreviousMatchupsService,
-    analyzeScoringPatterns: analyzeScoringPatternsService,
     getScoringRecommendation: getScoringRecommendationService,
     getDeduplicatedNewBets: getDeduplicatedNewBetsService,
   } = useBetAnalysis(
@@ -2299,11 +2297,6 @@ function App() {
     return findPreviousMatchupsService(homeTeam, awayTeam, country, league);
   };
 
-  // Scoring Analysis Functions
-  const analyzeScoringPatterns = async () => {
-    return await analyzeScoringPatternsService();
-  };
-
   // eslint-disable-next-line no-unused-vars
   const getScoringRecommendation = (
     homeTeam,
@@ -2776,17 +2769,6 @@ function App() {
                   getTeamNotesForTeam={getTeamNotesForTeam}
                 />
               )}
-            />
-          )}
-
-          {activeTab === "teamUpload" && (
-            <TeamUploadTab
-              scoringAnalysis={scoringAnalysis}
-              teamAnalytics={teamAnalytics}
-              blacklistedTeams={blacklistedTeams}
-              isTeamBlacklisted={isTeamBlacklisted}
-              bets={bets}
-              analyzeScoringPatterns={analyzeScoringPatterns}
             />
           )}
 
