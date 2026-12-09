@@ -27,14 +27,21 @@ export function evaluateDoubleChance(matches, bet, form, wilson) {
     const recent=count>=3?sum/weights:null;
     const historical=opponentHistorySupport(matches,team,bet[side==="home"?"AWAY_TEAM":"HOME_TEAM"],bet.COUNTRY,bet.LEAGUE,side,"DC",0.75*base+0.25*rate,wilson);
     const context=contextualScore(history.total?historical.score:null,bet,form,side,"DC",table,history.total);
-    const confidence=Math.min(100,context.score*(teamEvidence(matches,team,bet.COUNTRY,bet.LEAGUE,preferredTeamSample,side).fallback?0.95:1));
+    const fallbackMultiplier=teamEvidence(matches,team,bet.COUNTRY,bet.LEAGUE,preferredTeamSample,side).fallback?0.95:1;
+    const confidence=Math.min(100,context.score*fallbackMultiplier);
     const marketSupport=implied?100*(implied[side==="home"?0:2]+implied[1]):null;
     // Supporting 1X2 odds are a bounded ranking nudge, not actual DC prices.
     const rank=confidence+(marketSupport===null?0:(marketSupport-50)*0.04);
-    return {side,team,...history,rate,base,confidence,rank,recent,marketSupport,historyState:context.historyState,eligible:history.total>=3,reason:context.note+historical.note};
+    return {side,team,...history,rate: history.total ? rate : null, base: history.total ? base : null, confidence,fallbackMultiplier,rank,recent,marketSupport,historyState:context.historyState,components:context.parts,weights:context.effectiveWeights,opponentEvidence:historical.evidence,eligible:history.total>=3,reason:context.note+historical.note};
   });
   const eligible=candidates.filter(c=>c.eligible).sort((a,b)=>b.rank-a.rank);
   // Provisional separation requirement; no forced side on close evidence.
   const selected=eligible.length && (eligible.length===1||eligible[0].rank-eligible[1].rank>=3)?eligible[0]:null;
-  return {selected,candidates,standings:table.reason};
+  for (const candidate of candidates) {
+    candidate.selectionReason = !candidate.eligible ? "Fewer than three historical fixtures" :
+      !selected ? "Ranking gap below three points" :
+      candidate === selected ? (eligible.length === 1 ? "Only candidate meeting the sample requirement" : "Higher ranking score with sufficient separation") :
+      "Other candidate ranked higher";
+  }
+  return {selected,candidates,standings:table.reason,selectionDiagnostics:{eligibleCount:eligible.length,separationBypassed:eligible.length===1,rankGap:eligible.length===2?eligible[0].rank-eligible[1].rank:null,minimumGap:3}};
 }

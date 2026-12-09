@@ -99,7 +99,7 @@ const DataTab = ({
   );
 
   return (
-    <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 overflow-hidden max-w-full">
+    <div className="tracker-panel overflow-hidden max-w-full">
       {!dataViewLoaded ? (
         <div className="p-8 text-center">
           <div className="text-4xl mb-4">🔍</div>
@@ -111,10 +111,12 @@ const DataTab = ({
             improve performance by only loading data when needed.
           </p>
         </div>
+      ) : totalPages === 0 ? (
+        <p className="p-8 text-center text-gray-300">No historical selections match these filters.</p>
       ) : (
         <>
           {/* Desktop Table View */}
-          <div className="hidden md:block overflow-x-auto w-full">
+          <div className="tracker-table hidden md:block">
             <table className="w-full border-collapse">
               <thead className="bg-white/20 w-full">
                 <tr>

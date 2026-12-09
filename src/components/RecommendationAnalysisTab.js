@@ -14,6 +14,33 @@ const getRowVal = (row, ...keys) => {
   return found != null ? String(row[found] ?? "").trim() : "";
 };
 
+const toComparisonRow = (row) => {
+            let home = getRowVal(row, "HOME_TEAM", "home_team", "Home Team");
+            let away = getRowVal(row, "AWAY_TEAM", "away_team", "Away Team");
+            // Fallback: parse "Match" or "Game" column like "Coleraine FC vs Portadown FC"
+            if ((!home || !away)) {
+              const matchCol = getRowVal(row, "Match", "Game", "match", "game");
+              const vsMatch = matchCol.match(/^(.+?)\s+vs\s+(.+)$/i);
+              if (vsMatch) {
+                home = home || vsMatch[1].trim();
+                away = away || vsMatch[2].trim();
+              }
+            }
+            return {
+              date: row.DATE ?? row.date,
+              country: getRowVal(row, "COUNTRY", "country", "Country"),
+              league: getRowVal(row, "LEAGUE", "league", "League"),
+              bet_type: getRowVal(row, "BET_TYPE", "bet_type", "Bet Type"),
+              bet_selection: getRowVal(row, "BET_SELECTION", "bet_selection", "Bet Selection"),
+              team_included: getRowVal(row, "TEAM_INCLUDED", "team_included", "Team Included"),
+              home_team: home,
+              away_team: away,
+              result: getRowVal(row, "RESULT", "result", "Result", "Win/Loss", "Outcome", "Actual Result", "actual_result"),
+              home_score: getRowVal(row, "HOME_SCORE", "home_score", "Home Score"),
+              away_score: getRowVal(row, "AWAY_SCORE", "away_score", "Away Score"),
+            };
+          };
+
 const asBoolOrNull = (v) => {
   if (v === true || v === "true") return true;
   if (v === false || v === "false") return false;
@@ -37,6 +64,80 @@ const RecommendationAnalysisTab = ({
   const [availableBetslips, setAvailableBetslips] = useState([]);
   const [storedResults, setStoredResults] = useState(null);
   const [comparingLocal, setComparingLocal] = useState(false);
+
+  const [bulkProgress, setBulkProgress] = useState(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const handleCompareAll = async () => {
+    if (comparingLocal || !availableBetslips.length) return;
+    if (!window.confirm("Re-analyze all stored betslips using Sheet1 results?")) return;
+    setComparingLocal(true);
+    const ids = [...new Set(availableBetslips)];
+    const report = { done: 0, count: ids.length, updated: 0, total: 0, skipped: [], failed: [] };
+    setBulkProgress({...report});
+    try {
+      const rows = await fetchSheetData("Sheet1");
+      if (!Array.isArray(rows) || !rows.length) throw new Error("Sheet1 returned no rows");
+      const norm = v => String(v ?? "").trim().replace(/\s+/g, " ");
+      const groups = new Map();
+      for (const row of rows) {
+        const id = norm(getRowVal(row, "BET_ID", "bet_id"));
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(row);
+      }
+      for (const id of ids) {
+        try {
+          const matches = groups.get(norm(id));
+          if (!matches?.length) report.skipped.push(id);
+          else {
+            const response = await fetch("/api/betslip-recommendations/compare", {
+              method: "POST", headers: {"Content-Type": "application/json"},
+              body: JSON.stringify({bet_id: id, results: matches.map(toComparisonRow)})
+            });
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            const data = await response.json();
+            report.updated += Number(data.updated || 0);
+            report.total += Number(data.total || 0);
+          }
+        } catch (error) { report.failed.push(id + ": " + error.message); }
+        report.done++;
+        setBulkProgress({...report, skipped: [...report.skipped], failed: [...report.failed]});
+      }
+    } catch (error) {
+      report.failed.push(error.message);
+      setBulkProgress({...report});
+    } finally {
+      setComparingLocal(false);
+      setRefreshVersion(v => v + 1);
+    }
+  };
+
+  const handleDeleteBatch = async () => {
+    if (!selectedBetslip || comparingLocal) return;
+    setComparingLocal(true);
+    try {
+      const response = await fetch("/api/betslip-recommendations?bet_id=" + encodeURIComponent(selectedBetslip));
+      if (!response.ok) throw new Error("Unable to load batches");
+      const rows = await response.json();
+      const batches = new Map();
+      for (const row of rows) if (row.betslip_id) batches.set(row.betslip_id, (batches.get(row.betslip_id) || 0) + 1);
+      if (!batches.size) throw new Error("No identifiable upload batches");
+      const batch = window.prompt("Enter the exact upload batch ID to delete:\n" + [...batches].map(([id,count]) => id + " (" + count + " records)").join("\n"), batches.size === 1 ? [...batches.keys()][0] : "");
+      if (!batch) return;
+      if (!batches.has(batch)) throw new Error("Unknown batch ID");
+      const count = batches.get(batch);
+      if (!window.confirm("Permanently delete " + count + " records from " + selectedBetslip + " / " + batch + "? This cannot be undone.")) return;
+      const deletion = await fetch("/api/betslip-recommendations/batch", {method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({bet_id:selectedBetslip,betslip_id:batch,expected_count:count})});
+      const result = await deletion.json();
+      if (!deletion.ok) throw new Error(result.error || "Deletion failed");
+      setStoredResults(null);
+      setComparisonResults(null);
+      setSelectedBetslip("");
+      const ids = await fetch("/api/betslip-recommendations/bet-ids");
+      if (ids.ok) setAvailableBetslips(await ids.json());
+      alert("Deleted " + result.deleted + " records.");
+    } catch (error) { alert(error.message); }
+    finally { setComparingLocal(false); }
+  };
 
   // Fetch available betslips from new API (betslip_recommendations)
   useEffect(() => {
@@ -106,6 +207,7 @@ const RecommendationAnalysisTab = ({
             return {
               bet_id: rec.bet_id,
               game_id: rec.game_id,
+              capture_kind: rec.capture_kind,
               date: rec.date,
               home_team: rec.home_team,
               away_team: rec.away_team,
@@ -169,7 +271,7 @@ const RecommendationAnalysisTab = ({
     };
 
     fetchStoredResults();
-  }, [selectedBetslip]);
+  }, [selectedBetslip, refreshVersion]);
 
   const handleCompare = async () => {
     if (!selectedBetslip) return;
@@ -209,31 +311,7 @@ const RecommendationAnalysisTab = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           bet_id: selectedBetslip,
-          results: rowsForBet.map((row) => {
-            let home = getRowVal(row, "HOME_TEAM", "home_team", "Home Team");
-            let away = getRowVal(row, "AWAY_TEAM", "away_team", "Away Team");
-            // Fallback: parse "Match" or "Game" column like "Coleraine FC vs Portadown FC"
-            if ((!home || !away)) {
-              const matchCol = getRowVal(row, "Match", "Game", "match", "game");
-              const vsMatch = matchCol.match(/^(.+?)\s+vs\s+(.+)$/i);
-              if (vsMatch) {
-                home = home || vsMatch[1].trim();
-                away = away || vsMatch[2].trim();
-              }
-            }
-            return {
-              country: getRowVal(row, "COUNTRY", "country", "Country"),
-              league: getRowVal(row, "LEAGUE", "league", "League"),
-              bet_type: getRowVal(row, "BET_TYPE", "bet_type", "Bet Type"),
-              bet_selection: getRowVal(row, "BET_SELECTION", "bet_selection", "Bet Selection"),
-              team_included: getRowVal(row, "TEAM_INCLUDED", "team_included", "Team Included"),
-              home_team: home,
-              away_team: away,
-              result: getRowVal(row, "RESULT", "result", "Result", "Win/Loss", "Outcome", "Actual Result", "actual_result"),
-              home_score: getRowVal(row, "HOME_SCORE", "home_score", "Home Score"),
-              away_score: getRowVal(row, "AWAY_SCORE", "away_score", "Away Score"),
-            };
-          }),
+          results: rowsForBet.map(toComparisonRow),
         }),
       });
       if (!res.ok) {
@@ -265,7 +343,7 @@ const RecommendationAnalysisTab = ({
       alert(
         `Updated ${data.updated} of ${data.total} games.\n\n` +
         `Sent ${rowsForBet.length} rows from Sheet1 for this betslip.\n` +
-        hint
+        (data.conflicts ? `\n\n${data.conflicts} conflicting result records require review.` : "") + hint
       );
 
       // Refresh stored results after comparison
@@ -378,6 +456,7 @@ const RecommendationAnalysisTab = ({
             return {
               bet_id: rec.bet_id,
               game_id: rec.game_id,
+              capture_kind: rec.capture_kind,
               date: rec.date,
               home_team: rec.home_team,
               away_team: rec.away_team,
@@ -512,8 +591,8 @@ const RecommendationAnalysisTab = ({
   };
 
   return (
-    <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
-      <h3 className="text-lg font-bold text-white mb-4">
+    <div className="tracker-panel">
+      <h3 className="tracker-heading mb-4">
         Recommendation Analysis Dashboard
       </h3>
 
@@ -531,6 +610,7 @@ const RecommendationAnalysisTab = ({
         </label>
         <select
           value={selectedBetslip}
+          disabled={comparingLocal}
           onChange={(e) => setSelectedBetslip(e.target.value)}
           className="px-3 py-2 rounded-lg bg-white/10 text-white border border-white/20 w-full max-w-md"
         >
@@ -564,6 +644,19 @@ const RecommendationAnalysisTab = ({
             ? "🔄 Re-analyze Recommendations"
             : "🔍 Compare Recommendations vs Results"}
         </button>
+        <button onClick={handleCompareAll} disabled={comparingLocal || !availableBetslips.length}
+          className="ml-3 px-6 py-3 rounded-lg bg-blue-600 text-white font-semibold disabled:opacity-50">
+          Re-analyze All Betslips
+        </button>
+        <button onClick={handleDeleteBatch} disabled={comparingLocal || !selectedBetslip} className="ml-3 px-4 py-3 rounded-lg bg-red-700 text-white disabled:opacity-50">Delete Upload Batch</button>
+        {bulkProgress && (
+          <div className="mt-3 text-sm text-gray-300" role="status">
+            <p>Processed {bulkProgress.done} of {bulkProgress.count} betslips. Updated {bulkProgress.updated} of {bulkProgress.total} recommendations in successful requests.</p>
+            <p>Skipped (no Sheet1 rows): {bulkProgress.skipped.length}. Errors: {bulkProgress.failed.length}.</p>
+            {bulkProgress.skipped.length > 0 && <p>Skipped IDs: {bulkProgress.skipped.join(", ")}</p>}
+            {bulkProgress.failed.length > 0 && <p>{bulkProgress.failed.join("; ")}</p>}
+          </div>
+        )}
         {isBetslipAnalyzed() && (
           <p className="text-sm text-gray-400 mt-2">
             This betslip has been analyzed before. Click to re-analyze with
@@ -598,7 +691,7 @@ const RecommendationAnalysisTab = ({
         (comparisonResults && comparisonResults.analysis)) &&
         selectedBetslip && (
           <div className="mb-6 grid grid-cols-1 md:grid-cols-5 gap-4">
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-white">
                 {
                   (storedResults?.analysis || comparisonResults?.analysis)
@@ -607,7 +700,7 @@ const RecommendationAnalysisTab = ({
               </div>
               <div className="text-gray-300 text-sm">Total Recommendations</div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-green-400">
                 {
                   (storedResults?.analysis || comparisonResults?.analysis)
@@ -616,7 +709,7 @@ const RecommendationAnalysisTab = ({
               </div>
               <div className="text-gray-300 text-sm">✅ Correct</div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-red-400">
                 {
                   (storedResults?.analysis || comparisonResults?.analysis)
@@ -625,7 +718,7 @@ const RecommendationAnalysisTab = ({
               </div>
               <div className="text-gray-300 text-sm">❌ Wrong</div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-yellow-400">
                 {
                   (storedResults?.analysis || comparisonResults?.analysis)
@@ -634,18 +727,16 @@ const RecommendationAnalysisTab = ({
               </div>
               <div className="text-gray-300 text-sm">⏳ Pending</div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-blue-400">
-                {Math.round(
-                  ((storedResults?.analysis || comparisonResults?.analysis)
-                    ?.correct /
-                    (storedResults?.analysis || comparisonResults?.analysis)
-                      ?.total) *
-                    100
-                ) || 0}
-                %
+                {(() => {
+                  const summary = storedResults?.analysis || comparisonResults?.analysis;
+                  const correct = Number(summary?.correct || 0);
+                  const evaluated = correct + Number(summary?.wrong || 0);
+                  return evaluated ? `${(100 * correct / evaluated).toFixed(1)}%` : "N/A";
+                })()}
               </div>
-              <div className="text-gray-300 text-sm">Overall Accuracy</div>
+              <div className="text-gray-300 text-sm">Stored betslip accuracy</div>
             </div>
           </div>
         )}
@@ -655,7 +746,7 @@ const RecommendationAnalysisTab = ({
         comparisonResults.analysis &&
         comparisonResults.analysis.confidenceFailures &&
         selectedBetslip && (
-          <div className="mb-6 bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+          <div className="mb-6 tracker-card">
             <h4 className="text-lg font-semibold text-white mb-4">
               Confidence Factor Failures
             </h4>
@@ -678,11 +769,11 @@ const RecommendationAnalysisTab = ({
 
       {/* Detailed Results */}
       {filteredResults.length > 0 && selectedBetslip && (
-        <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+        <div className="tracker-card">
           <h4 className="text-lg font-semibold text-white mb-4">
             Detailed Analysis ({filteredResults.length} results)
           </h4>
-          <div className="overflow-x-auto">
+          <div className="tracker-table">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-white/20">
@@ -727,9 +818,11 @@ const RecommendationAnalysisTab = ({
                   >
                     <td className="py-3 px-2 text-white font-medium">
                       {match.home_team} vs {match.away_team}
+                      {match.capture_kind === "late_original" && <span className="block text-xs text-gray-400">Late capture of original recommendation</span>}
+                      {match.capture_kind === "retrospective" && <span className="block text-xs text-gray-400">Retrospective recommendation</span>}
                     </td>
                     <td className="py-3 px-2 text-gray-300">
-                      {new Date(match.date).toLocaleDateString()}
+                      {new Date(match.date).toLocaleDateString(undefined, {timeZone: "UTC"})}
                     </td>
                     <td className="py-3 px-2 text-white">
                       <div className="space-y-1">

@@ -27,7 +27,7 @@ const ErrorDisplay = ({
 
   if (variant === "full") {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-[#121212] via-[#1E1E1E] to-[#121212] flex items-center justify-center p-6">
+      <div className="tracker-app min-h-screen flex items-center justify-center p-6">
         <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-8 max-w-md w-full">
           {content}
         </div>
@@ -36,7 +36,7 @@ const ErrorDisplay = ({
   }
 
   return (
-    <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
+    <div className="tracker-panel">
       <div className="py-8">{content}</div>
     </div>
   );

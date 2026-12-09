@@ -84,9 +84,13 @@ function dedupeCalibrationTierEvents(rows) {
   const bestByKey = new Map();
 
   for (const r of rows || []) {
-    if (!r?.actual_result || String(r.actual_result).trim() === "") continue;
+    if (r.capture_kind && r.capture_kind !== "live") continue;
+    if (r.reconciliation?.prospective_eligible === false) continue;
+    if (r.original_capture_kind && r.original_capture_kind !== "live") continue;
+    if (!String(r.actual_result ?? "").trim() &&
+        (r.actual_home_score == null || r.actual_away_score == null)) continue;
 
-    const fixtureKey = [
+    const fixtureKey = r.fixture_id ?? [
       normKeyPart(r?.country),
       normKeyPart(r?.league),
       normKeyPart(r?.home_team),
@@ -976,38 +980,28 @@ const RecommendationsTab = ({
   };
 
   return (
-    <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
-      <h3 className="text-lg font-bold text-white mb-4">
+    <div className="tracker-panel">
+      <h3 className="tracker-heading mb-4">
         🎯 Bet Recommendations
       </h3>
       <div className="text-gray-300 mb-6">
         <p>
-          Betting recommendations ranked by risk-adjusted confidence scores.
-          Each match shows:
+          The engine assesses all 13 market candidates per fixture. Details show uncalibrated model scores,
+          historical success rates and historical Wilson lower bounds separately. Evidence Risk describes
+          the support behind a candidate, and Overall Risk combines that assessment with score-based risk.
         </p>
-        <ul className="list-disc list-inside mt-2 space-y-1">
-          <li>
-            <span className="text-purple-300">⭐ BEST BET</span> - Optimal bet considering team-specific performance, confidence, odds value, and risk
-          </li>
-          <li>
-            <span className="text-yellow-300">🥇 PRIMARY</span> - Best bet with
-            highest confidence
-          </li>
-          <li>
-            <span className="text-gray-300">🥈 SECONDARY</span> - Second best
-            option
-          </li>
-          <li>
-            <span className="text-orange-300">🥉 TERTIARY</span> - Third option
-            or AVOID if low confidence
-          </li>
-        </ul>
+        <p className="mt-2">
+          Market eligibility, final selection eligibility and ticket readiness use separate checks.
+          The highest-scoring eligible candidate is selected, or the fixture returns AVOID.
+          Odds follow market-specific rules. Odds-implied support reflects market prices and is uncalibrated. Missing
+          recommended-market odds are shown as Not captured.
+        </p>
         <p className="mt-2">
           Run &quot;Fetch &amp; Analyze New Bets&quot; in the Bet Analysis tab to generate
           recommendations.
         </p>
         {setRecommendationSortPreference && (
-          <div className="mt-3 flex items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <label className="text-gray-400 text-sm">Which 50 games:</label>
             <select
               value={recommendationSortPreference}
@@ -1024,81 +1018,60 @@ const RecommendationsTab = ({
       </div>
 
       {/* Sub-tabs: Recommendations | List | Scoring */}
-      <div className="flex gap-2 mb-6 border-b border-white/20 pb-2">
+      <div className="mb-6 flex flex-wrap gap-2 border-b border-white/20 pb-2">
         <button
           type="button"
           onClick={() => setSubTab("recommendations")}
-          className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            subTab === "recommendations"
-              ? "bg-blue-500 text-white"
-              : "bg-white/10 text-gray-300 hover:bg-white/20 hover:text-white"
-          }`}
+          aria-pressed={subTab === "recommendations"}
+          className={subTab === "recommendations" ? "tracker-primary" : "tracker-button"}
         >
           Recommendations
         </button>
         <button
           type="button"
           onClick={() => setSubTab("list")}
-          className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            subTab === "list"
-              ? "bg-blue-500 text-white"
-              : "bg-white/10 text-gray-300 hover:bg-white/20 hover:text-white"
-          }`}
+          aria-pressed={subTab === "list"}
+          className={subTab === "list" ? "tracker-primary" : "tracker-button"}
         >
           List
         </button>
         <button
           type="button"
           onClick={() => setSubTab("teamRecord")}
-          className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            subTab === "teamRecord"
-              ? "bg-blue-500 text-white"
-              : "bg-white/10 text-gray-300 hover:bg-white/20 hover:text-white"
-          }`}
+          aria-pressed={subTab === "teamRecord"}
+          className={subTab === "teamRecord" ? "tracker-primary" : "tracker-button"}
         >
           Team record
         </button>
         <button
           type="button"
           onClick={() => setSubTab("goals")}
-          className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            subTab === "goals"
-              ? "bg-blue-500 text-white"
-              : "bg-white/10 text-gray-300 hover:bg-white/20 hover:text-white"
-          }`}
+          aria-pressed={subTab === "goals"}
+          className={subTab === "goals" ? "tracker-primary" : "tracker-button"}
         >
           Goals
         </button>
         <button
           type="button"
           onClick={() => setSubTab("scoring")}
-          className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            subTab === "scoring"
-              ? "bg-blue-500 text-white"
-              : "bg-white/10 text-gray-300 hover:bg-white/20 hover:text-white"
-          }`}
+          aria-pressed={subTab === "scoring"}
+          className={subTab === "scoring" ? "tracker-primary" : "tracker-button"}
         >
           Scoring (avg scored ≥ 2)
         </button>
         <button
           type="button"
           onClick={() => setSubTab("top22Confidence")}
-          className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            subTab === "top22Confidence"
-              ? "bg-blue-500 text-white"
-              : "bg-white/10 text-gray-300 hover:bg-white/20 hover:text-white"
-          }`}
+          aria-pressed={subTab === "top22Confidence"}
+          className={subTab === "top22Confidence" ? "tracker-primary" : "tracker-button"}
         >
           Top 22 (Confidence)
         </button>
         <button
           type="button"
           onClick={() => setSubTab("top22Scoring")}
-          className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-            subTab === "top22Scoring"
-              ? "bg-blue-500 text-white"
-              : "bg-white/10 text-gray-300 hover:bg-white/20 hover:text-white"
-          }`}
+          aria-pressed={subTab === "top22Scoring"}
+          className={subTab === "top22Scoring" ? "tracker-primary" : "tracker-button"}
         >
           Top 22 (Scoring)
         </button>
@@ -1121,7 +1094,7 @@ const RecommendationsTab = ({
             </label>
           </div>
           {allByConfidence.length > 0 ? (
-            <div className="overflow-x-auto">
+            <div className="tracker-table">
               <table className="w-full">
                 <thead className="bg-white/20">
                   <tr>
@@ -1217,7 +1190,7 @@ const RecommendationsTab = ({
             </label>
           </div>
           {allByScoring.length > 0 ? (
-            <div className="overflow-x-auto">
+            <div className="tracker-table">
               <table className="w-full">
                 <thead className="bg-white/20">
                   <tr>
@@ -1353,7 +1326,7 @@ const RecommendationsTab = ({
             </div>
           )}
           {betRecommendations.length > 0 ? (
-            <div className="overflow-x-auto">
+            <div className="tracker-table">
               <table className="w-full">
                 <thead className="bg-white/20">
                   <tr>
@@ -1460,7 +1433,7 @@ const RecommendationsTab = ({
             <strong className="text-white">Your record on the Best Bet team</strong> in the same country &amp; league as each game. Overall and per-type win % (resolved bets only). Over: 0.5, 1.5, 2.5 · Under: 3.5, 4.5, 5.5. Bets outside those buckets still count in Overall only. Each row shows <span className="text-emerald-300">Best:</span> among bet types only (not Overall) and highlights those column(s). Click a column header to sort. Team matches <code className="text-gray-400">TEAM_INCLUDED</code> in your history.
           </p>
           {sortedTeamRecordRows.length > 0 ? (
-            <div className="overflow-x-auto">
+            <div className="tracker-table">
               <table className="w-full min-w-[1350px] table-fixed border-collapse">
                 <colgroup>
                   <col style={{ width: `${TEAM_RECORD_MATCH_COL_PCT}%` }} />
@@ -1586,7 +1559,7 @@ const RecommendationsTab = ({
             <strong className="text-white">Goals / Over-Under view.</strong> Uses home/away context: home team&apos;s stats when at home, away team&apos;s when away. Run &quot;Analyze Scoring Patterns&quot; in Scoring Analysis for data.
           </p>
           {goalsData.length > 0 ? (
-            <div className="overflow-x-auto">
+            <div className="tracker-table">
               <table className="w-full">
                 <thead className="bg-white/20">
                   <tr>
@@ -1680,7 +1653,7 @@ const RecommendationsTab = ({
             <strong className="text-white">Only teams from your uploaded games.</strong> Shown where average goals scored is 2+. Run &quot;Analyze Scoring Patterns&quot; in Scoring Analysis if empty.
           </p>
           {highScoringTeams.length > 0 ? (
-            <div className="overflow-x-auto">
+            <div className="tracker-table">
               <table className="w-full">
                 <thead className="bg-white/20">
                   <tr>

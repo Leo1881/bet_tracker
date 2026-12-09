@@ -15,8 +15,8 @@ const QueryTab = ({
   getAvailableOperators,
 }) => {
   return (
-    <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
-      <h3 className="text-lg font-bold text-white mb-4">
+    <div className="tracker-panel">
+      <h3 className="tracker-heading mb-4">
         🔍 Advanced Query Filter
       </h3>
       <div className="text-gray-300 mb-6">

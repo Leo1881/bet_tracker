@@ -106,8 +106,8 @@ const PredictionAccuracyTab = () => {
 
   if (loading) {
     return (
-      <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
-        <h3 className="text-lg font-bold text-white mb-4">
+      <div className="tracker-panel">
+        <h3 className="tracker-heading mb-4">
           Accuracy Scoreboard
         </h3>
         <TabContentSkeleton lines={3} />
@@ -117,7 +117,7 @@ const PredictionAccuracyTab = () => {
 
   if (error) {
     return (
-      <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
+      <div className="tracker-panel">
         <h3 className="text-lg font-bold text-white mb-4">
           Accuracy Scoreboard
         </h3>
@@ -184,7 +184,7 @@ const PredictionAccuracyTab = () => {
     (ai?.total || 0) > 0;
 
   return (
-    <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
+    <div className="tracker-panel">
       <h3 className="text-lg font-bold text-white mb-4">Accuracy Scoreboard</h3>
       <div className="text-gray-300 mb-6 space-y-2">
         <p>

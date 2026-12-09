@@ -1,392 +1,329 @@
-import React, { useCallback, useState } from "react";
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchSheetData } from "../utils/fetchSheetData";
-import { analyzeWinPatterns } from "../services/winPatternAnalysisService";
+import { validAvoidRefresh } from "../services/avoidReportService";
+import { performanceSampleLabel } from "../services/performanceReportService";
+import {
+  lossDefaultSort, pageLossGroups,
+} from "../services/lossPatternsReportService";
+import {
+  groupWinReport, prepareWinReport, scopeWinReport, winStats, winDefaults, winViews, recentWinSelections,
+} from "../services/winPatternsReportService";
+import { compareDatedSelections } from "../services/dashboardService";
+import { lossInterval as intervalText, lossPercent as percentText } from "./LossPatternsDetails";
+import { ScoringPager, ScoringTable, scoringAction, scoringCell } from "./ScoringTeamDetails";
 
-function StatCard({ value, label, tone }) {
-  const toneClass =
-    tone === "danger"
-      ? "text-red-300"
-      : tone === "success"
-        ? "text-green-300"
-        : tone === "warning"
-          ? "text-amber-300"
-          : "text-white";
-  return (
-    <div className="bg-white/5 border border-white/10 rounded-lg px-4 py-3">
-      <div className={`text-2xl font-bold ${toneClass}`}>{value}</div>
-      <div className="text-xs text-gray-400 mt-1">{label}</div>
-    </div>
-  );
+const control = "tracker-control";
+const diagnosticLabels = [
+  ["raw", "Source rows"], ["canonical", "Canonical selections"], ["duplicates", "Duplicates removed"],
+  ["conflicts", "Conflicts"], ["pending", "Pending"], ["void", "Void"], ["push", "Push"], ["unknown", "Unknown"],
+  ["unresolvedDates", "Unresolved dates"], ["unverifiedFixtures", "Unverified fixture identities"],
+  ["unattributed", "Unattributed selections"], ["missingOdds", "Settled selections missing odds"],
+  ["invalidOdds", "Selections with invalid odds"], ["ambiguousOdds", "Selections with ambiguous odds"],
+  ["missingScores", "Missing scores"], ["invalidScores", "Invalid scores"], ["conflictingScores", "Conflicting scores"],
+  ["incompleteScores", "Explicitly incomplete scores"], ["confirmedWins", "Score-verified wins"],
+  ["contradictedWins", "Recorded wins contradicted by scores"], ["winsWithPushScore", "Recorded wins with a push score"],
+  ["winsWithoutVerification", "Wins without score verification"],
+];
+const metricColumns = [
+  ["sample", "Settled"], ["wins", "Wins"], ["losses", "Losses"], ["rate", "Win rate"],
+  ["overallLift", "Overall lift"], ["marketLift", "Exact-market lift"], ["interval", "95% Wilson interval"], ["winShare", "Share of wins"], ["fixtures", "Verified fixtures"], ["winningFixtures", "Winning fixtures"], ["band", "Sample size"],
+];
+
+function Select({label, value, options, onChange, children}) {
+  return <label className="min-w-0 text-sm text-gray-200">{label}
+    <select value={value} onChange={event => onChange(event.target.value)} className={control}>
+      {options?.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      {children}
+    </select>
+  </label>;
 }
 
-function RateBar({ rate, max = 100, good }) {
-  const width = Math.min(100, Math.max(0, (rate / max) * 100));
-  const color = good
-    ? rate >= 80
-      ? "bg-emerald-400"
-      : rate >= 70
-        ? "bg-green-400"
-        : "bg-teal-400"
-    : rate >= 40
-      ? "bg-red-400"
-      : rate >= 25
-        ? "bg-amber-400"
-        : "bg-blue-400";
-  return (
-    <div className="flex items-center gap-2 min-w-[120px]">
-      <div className="flex-1 h-1.5 bg-white/10 rounded overflow-hidden">
-        <div className={`h-full ${color}`} style={{ width: `${width}%` }} />
-      </div>
-      <span className="text-xs text-gray-300 w-12 text-right">{rate}%</span>
-    </div>
-  );
+function DiagnosticCounts({label, counts}) {
+  return <div>
+    <h4 className="font-semibold text-white">{label}</h4>
+    {counts ? <dl className="flex flex-wrap gap-x-3 gap-y-1">
+      {diagnosticLabels.filter(([key]) => counts[key] !== undefined).map(([key, name]) => <div className="flex gap-1" key={key}>
+        <dt>{name}</dt><dd className="font-semibold">{counts[key]}</dd>
+      </div>)}
+    </dl> : <p>Filtered diagnostics are unavailable until the date range is valid.</p>}
+  </div>;
 }
 
-function LiftBadge({ lift }) {
-  if (lift == null || Number.isNaN(lift)) return null;
-  const positive = lift >= 0;
-  return (
-    <span
-      className={`text-xs tabular-nums ${
-        positive ? "text-emerald-300" : "text-red-300"
-      }`}
-    >
-      {positive ? "+" : ""}
-      {lift}
-    </span>
-  );
+function GroupMetric({group, field}) {
+  if (field === "rate") return <>
+    {percentText(group.rate)}
+    {group.rate !== null && <div className="mt-1 h-1.5 w-20 overflow-hidden rounded bg-white/15" aria-hidden="true">
+      <div className="h-full bg-emerald-400" style={{width: `${group.rate}%`}} />
+    </div>}
+  </>;
+  if (field === "winShare") return percentText(group.winShare);
+  if (field === "interval") return intervalText(group.interval);
+  if (field === "overallLift" || field === "marketLift") {
+    const value = group[field];
+    return value === null ? "—" : `${value > 0 ? "+" : ""}${value.toFixed(2)} pp`;
+  }
+  if (field === "band") return performanceSampleLabel(group.sample);
+  return group[field] ?? "—";
 }
 
-function SimpleTable({ headers, rows, columnAlign }) {
-  return (
-    <div className="overflow-x-auto rounded-lg border border-white/10">
-      <table className="w-full text-sm">
-        <thead className="bg-white/10">
-          <tr>
-            {headers.map((h, i) => (
-              <th
-                key={h}
-                className={`px-3 py-2 text-gray-300 font-medium ${
-                  columnAlign?.[i] === "right" ? "text-right" : "text-left"
-                }`}
-              >
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-white/5">
-          {rows.map((row, ri) => (
-            <tr key={ri} className="hover:bg-white/5">
-              {row.map((cell, ci) => (
-                <td
-                  key={ci}
-                  className={`px-3 py-2 text-gray-200 ${
-                    columnAlign?.[ci] === "right" ? "text-right" : "text-left"
-                  }`}
-                >
-                  {cell}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-const WinPatternsTab = () => {
-  const [analysis, setAnalysis] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-
-  const runAnalysis = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const bets = await fetchSheetData("Sheet1");
-      if (!bets || bets.length === 0) {
-        throw new Error("No bets returned from Google Sheet (Sheet1).");
-      }
-      const result = analyzeWinPatterns(bets);
-      setAnalysis(result);
-    } catch (e) {
-      setError(e.message || "Failed to analyze win patterns");
-      setAnalysis(null);
-    } finally {
-      setLoading(false);
-    }
+export default function WinPatternsTab({history, bets, onBetsRefresh}) {
+  const [filters, setFilters] = useState(winDefaults);
+  const [sort, setSort] = useState(lossDefaultSort);
+  const [requested, setPage] = useState(1);
+  const [expanded, setExpanded] = useState(() => new Set());
+  const [refresh, setRefresh] = useState({loading: false, error: "", date: null});
+  const refreshRequest = useRef(null);
+  useLayoutEffect(() => () => {
+    refreshRequest.current = null;
   }, []);
+  const id = useId();
+  const {country, league, market, venue, search, days, from, to, view, marketType, geography, minimum, pageSize} = filters;
+  const report = useMemo(() => prepareWinReport(history, bets), [history, bets]);
+  const scope = useMemo(() => scopeWinReport(report, {country, league, market, venue, search, days, from, to}),
+    [report, country, league, market, venue, search, days, from, to]);
+  const summary = useMemo(() => winStats(scope.records), [scope.records]);
+  const grouped = useMemo(() => groupWinReport(scope.records, {view, marketType, geography, minimum}, summary),
+    [scope.records, view, marketType, geography, minimum, summary]);
+  const {rows, pages, page} = useMemo(() => pageLossGroups(grouped.rows, sort, requested, pageSize),
+    [grouped.rows, sort, requested, pageSize]);
+  const competitions = report.competitions.filter(item => !country || item.country === country);
+  const columns = [
+    ["label", view === "teams" ? "Team" : "Group"],
+    ...(view === "teams" || ["odds", "recipes"].includes(view) || (view === "geography" && geography === "competition")
+      ? [["competition", view === "recipes" ? "Venue / price source / band" : view === "odds" ? "Price source and band" : "Competition / country"]] : []),
+    ...(view === "scores" ? [["sample", "Settled with score"], ["confirmedWins", "Score-verified wins"],
+      ["winShare", "Share of recorded wins"], ["fixtures", "Verified fixtures"], ["winningFixtures", "Verified winning fixtures"]] : metricColumns),
+  ];
+  const viewKey = `${view}:${marketType}:${geography}`;
 
-  const o = analysis?.overall;
+  function change(key, value) {
+    setFilters(previous => ({
+      ...previous, [key]: value,
+      ...(key === "country" && previous.league && value && JSON.parse(previous.league)[0] !== value ? {league: ""} : {}),
+    }));
+    if (key === "view") setSort(value === "months" ? {key: "label", direction: "desc"} :
+      value === "scores" ? {key: "confirmedWins", direction: "desc"} : lossDefaultSort);
+    setPage(1);
+  }
 
-  return (
-    <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6 space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-lg font-bold text-white">Win Patterns</h3>
-          <p className="text-sm text-gray-400 mt-1">
-            Where your settled Sheet1 legs actually hit — venue, odds, market,
-            and combo recipes. Ranked by win rate and lift vs your overall
-            baseline (not just raw win count).
-          </p>
-          {analysis?.analyzedAt && (
-            <p className="text-xs text-gray-500 mt-1">
-              Last run: {new Date(analysis.analyzedAt).toLocaleString()}
-            </p>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={runAnalysis}
-          disabled={loading}
-          className="px-4 py-2 rounded-lg bg-[#3982db] hover:bg-[#2f6eb8] text-white text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {loading ? "Analyzing…" : analysis ? "Rerun analysis" : "Run analysis"}
-        </button>
+  function sortBy(key) {
+    if (key === "interval" || key === "band") return;
+    setSort(previous => ({key,
+      direction: previous.key === key
+        ? previous.direction === "asc" ? "desc" : "asc" : ["label", "competition"].includes(key) ? "asc" : "desc"}));
+    setPage(1);
+  }
+
+  function reset() {
+    setFilters(winDefaults);
+    setSort(lossDefaultSort);
+    setPage(1);
+    setExpanded(new Set());
+  }
+
+  function toggle(key) {
+    setExpanded(previous => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  async function refreshSheet() {
+    if (refreshRequest.current) return;
+    const request = {};
+    refreshRequest.current = request;
+    setRefresh(previous => ({...previous, loading: true, error: ""}));
+    try {
+      const next = await fetchSheetData("Sheet1", {fallbackToDatabase: false});
+      if (refreshRequest.current !== request) return;
+      if (!validAvoidRefresh(next)) throw new Error("Sheet1 returned an empty or invalid historical snapshot.");
+      onBetsRefresh(next);
+      setRefresh({loading: false, error: "", date: new Date()});
+    } catch (error) {
+      if (refreshRequest.current !== request) return;
+      setRefresh(previous => ({...previous, loading: false, error: error?.message || "Sheet1 refresh failed."}));
+    } finally {
+      if (refreshRequest.current === request) refreshRequest.current = null;
+    }
+  }
+
+  return <section aria-labelledby={`${id}-heading`} className="tracker-panel">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <h2 id={`${id}-heading`} className="tracker-heading">Win Patterns</h2>
+        <p className="text-sm text-gray-300">Recorded selection outcomes · Reference date {report.referenceDate ?? "unavailable"}</p>
       </div>
-
-      {error && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-          {error}
-        </div>
-      )}
-
-      {!analysis && !loading && !error && (
-        <div className="text-center py-12 text-gray-400">
-          <p className="mb-2">No analysis yet.</p>
-          <p className="text-sm">
-            Click <span className="text-white font-medium">Run analysis</span> to
-            pull Sheet1 and find your successful setups.
-          </p>
-        </div>
-      )}
-
-      {loading && (
-        <div className="text-center py-12 text-gray-400">
-          Fetching Sheet1 and computing win patterns…
-        </div>
-      )}
-
-      {analysis && !loading && (
-        <>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <StatCard value={o.decided.toLocaleString()} label="Settled legs" />
-            <StatCard
-              value={o.wins.toLocaleString()}
-              label="Wins"
-              tone="success"
-            />
-            <StatCard value={`${o.winRate}%`} label="Overall win rate" tone="success" />
-            <StatCard
-              value={`${o.lossRate}%`}
-              label="Overall loss rate"
-              tone="danger"
-            />
-          </div>
-
-          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
-            <div className="font-semibold text-emerald-200 mb-1">
-              How to read this
-            </div>
-            <span className="text-emerald-100/90">
-              Lift = segment win % minus your overall {o.winRate}%. Focus on
-              high lift with enough volume (recipes need ≥40 legs). Short prices
-              always win a lot — lift tells you what actually beats your baseline.
-            </span>
-          </div>
-
-          <section className="space-y-3">
-            <h4 className="text-white font-semibold">
-              Top winning recipes (venue · market · odds, min 40)
-            </h4>
-            <p className="text-xs text-gray-400">
-              Best combo setups sorted by lift. Example: Home · Straight Win ·
-              &lt;1.40
-            </p>
-            <SimpleTable
-              headers={["Recipe", "Legs", "Wins", "Win %", "Lift"]}
-              columnAlign={["left", "right", "right", "right", "right"]}
-              rows={(analysis.recipes || []).map((r) => [
-                r.key,
-                r.n.toLocaleString(),
-                r.wins.toLocaleString(),
-                `${r.winRate}%`,
-                <LiftBadge key={`${r.key}-lift`} lift={r.lift} />,
-              ])}
-            />
-            {(analysis.recipes || []).length === 0 && (
-              <p className="text-sm text-gray-400">
-                No recipes cleared the volume bar yet.
-              </p>
-            )}
-          </section>
-
-          <section className="space-y-3">
-            <h4 className="text-white font-semibold">
-              Win rate by price on backed team
-            </h4>
-            <div className="space-y-2 bg-white/5 rounded-lg border border-white/10 p-4">
-              {analysis.byOdds.map((row) => (
-                <div
-                  key={row.key}
-                  className="flex items-center justify-between gap-3"
-                >
-                  <span className="text-sm text-gray-300 w-36 shrink-0">
-                    {row.key}{" "}
-                    <span className="text-gray-500">
-                      ({row.n.toLocaleString()})
-                    </span>
-                  </span>
-                  <RateBar rate={row.winRate} max={100} good />
-                  <LiftBadge lift={row.lift} />
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section className="space-y-3">
-              <h4 className="text-white font-semibold">By bet type</h4>
-              <div className="space-y-2 bg-white/5 rounded-lg border border-white/10 p-4">
-                {analysis.byType.map((row) => (
-                  <div
-                    key={row.key}
-                    className="flex items-center justify-between gap-3"
-                  >
-                    <span className="text-sm text-gray-300 truncate">
-                      {row.key}{" "}
-                      <span className="text-gray-500">
-                        ({row.n.toLocaleString()})
-                      </span>
-                    </span>
-                    <RateBar rate={row.winRate} max={100} good />
-                    <LiftBadge lift={row.lift} />
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="space-y-3">
-              <h4 className="text-white font-semibold">Home vs away</h4>
-              <div className="grid grid-cols-2 gap-3">
-                {analysis.byHomeAway.map((row) => (
-                  <div key={row.key} className="bg-white/5 border border-white/10 rounded-lg px-4 py-3">
-                    <div className="text-2xl font-bold text-green-300">
-                      {row.winRate}%
-                    </div>
-                    <div className="text-xs text-gray-400 mt-1">
-                      {row.key} ({row.n.toLocaleString()})
-                    </div>
-                    <div className="mt-1">
-                      <LiftBadge lift={row.lift} />
-                      <span className="text-xs text-gray-500 ml-1">lift</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
-
-          <section className="space-y-3">
-            <h4 className="text-white font-semibold">
-              Best selections (min 20 legs)
-            </h4>
-            <SimpleTable
-              headers={["Selection", "Legs", "Wins", "Win %", "Lift"]}
-              columnAlign={["left", "right", "right", "right", "right"]}
-              rows={analysis.bySelection.map((r) => [
-                r.key,
-                r.n.toLocaleString(),
-                r.wins.toLocaleString(),
-                `${r.winRate}%`,
-                <LiftBadge key={`${r.key}-s`} lift={r.lift} />,
-              ])}
-            />
-          </section>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section className="space-y-3">
-              <h4 className="text-white font-semibold">
-                Best leagues (min 25 legs)
-              </h4>
-              <SimpleTable
-                headers={["League", "Legs", "Win %", "Lift"]}
-                columnAlign={["left", "right", "right", "right"]}
-                rows={analysis.byLeagueRate.map((r) => [
-                  r.key,
-                  r.n,
-                  `${r.winRate}%`,
-                  <LiftBadge key={`${r.key}-l`} lift={r.lift} />,
-                ])}
-              />
-            </section>
-            <section className="space-y-3">
-              <h4 className="text-white font-semibold">
-                Best countries (min 30 legs)
-              </h4>
-              <SimpleTable
-                headers={["Country", "Legs", "Win %", "Lift"]}
-                columnAlign={["left", "right", "right", "right"]}
-                rows={analysis.byCountryRate.map((r) => [
-                  r.key,
-                  r.n,
-                  `${r.winRate}%`,
-                  <LiftBadge key={`${r.key}-c`} lift={r.lift} />,
-                ])}
-              />
-            </section>
-          </div>
-
-          <section className="space-y-3">
-            <h4 className="text-white font-semibold">
-              Best teams by market (min 8 legs)
-            </h4>
-            <SimpleTable
-              headers={["Team", "Bet type", "Legs", "Win %", "Lift"]}
-              columnAlign={["left", "left", "right", "right", "right"]}
-              rows={(analysis.byTeamByType || []).map((r) => [
-                r.team,
-                r.betType,
-                r.n,
-                `${r.winRate}%`,
-                <LiftBadge key={`${r.key}-t`} lift={r.lift} />,
-              ])}
-            />
-          </section>
-
-          <section className="space-y-3">
-            <h4 className="text-white font-semibold">Win rate by month</h4>
-            <div className="space-y-2 bg-white/5 rounded-lg border border-white/10 p-4">
-              {analysis.byMonth.map((row) => (
-                <div
-                  key={row.key}
-                  className="flex items-center justify-between gap-3"
-                >
-                  <span className="text-sm text-gray-300 w-16">{row.key}</span>
-                  <RateBar rate={row.winRate} max={100} good />
-                  <LiftBadge lift={row.lift} />
-                  <span className="text-xs text-gray-500 w-16 text-right">
-                    n={row.n}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <div className="rounded-lg border border-green-500/30 bg-green-500/10 px-4 py-3 text-sm text-green-100">
-            <div className="font-semibold text-green-200 mb-2">Takeaways</div>
-            <ol className="list-decimal list-inside space-y-1 text-green-100/90">
-              {analysis.takeaways.map((t) => (
-                <li key={t}>{t}</li>
-              ))}
-            </ol>
-          </div>
-        </>
-      )}
+      <button type="button" className={scoringAction} disabled={refresh.loading} onClick={refreshSheet}>
+        {refresh.loading ? "Refreshing Sheet1…" : "Refresh from Sheet1"}
+      </button>
     </div>
-  );
-};
+    <p className="text-sm text-gray-300" role="status">{refresh.date ? `Last refreshed ${refresh.date.toLocaleString()}` : "No successful refresh in this tab"}</p>
+    {refresh.error && <p role="alert" className="my-2 rounded border border-amber-400/50 p-2 text-sm text-amber-200">
+      {refresh.error}{bets.length > 0 && " Showing the previous historical snapshot."}
+    </p>}
+    {!scope.error && <dl className="my-2 flex flex-wrap gap-x-5 gap-y-1 rounded-md border border-white/20 p-2 text-sm text-gray-200">
+      {[["Settled selections", summary.sample], ["Winning selections", summary.wins],
+        ["Filtered baseline win rate", percentText(summary.rate)], ["Unique winning fixtures", summary.winningFixtures]].map(([label, value]) =>
+        <div key={label} className="flex gap-1"><dt>{label}</dt><dd className="font-semibold text-white">{value}</dd></div>)}
+    </dl>}
+    <div className="my-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="group" aria-label="Win Patterns filters">
+      <Select label="Report view" value={view} options={Object.entries(winViews)} onChange={value => change("view", value)} />
+      {view === "markets" && <Select label="Market grouping" value={marketType} options={[["exact", "Exact markets"], ["family", "Market families"]]}
+        onChange={value => change("marketType", value)} />}
+      {view === "geography" && <Select label="Geographic grouping" value={geography} options={[["competition", "Competitions"], ["country", "Countries"]]}
+        onChange={value => change("geography", value)} />}
+      <label className="min-w-0 text-sm text-gray-200">Team search
+        <input type="search" className={control} value={search} onChange={event => change("search", event.target.value)} />
+      </label>
+      <Select label="Country" value={country} options={[["", "All countries"], ...report.countries]} onChange={value => change("country", value)} />
+      <Select label="Competition" value={league} options={[["", "All competitions"], ...competitions.map(item => [item.key, item.label])]}
+        onChange={value => change("league", value)} />
+      <Select label="Market scope" value={market} onChange={value => change("market", value)}>
+        <option value="">All markets</option>
+        {report.marketOptions.map(([label, options]) => <optgroup key={label} label={label}>
+          {options.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </optgroup>)}
+      </Select>
+      <Select label="Venue" value={venue} options={[["overall", "Overall"], ["home", "Home"], ["away", "Away"]]}
+        onChange={value => change("venue", value)} />
+      <Select label="Historical date range" value={days}
+        options={[["", "All time"], ...[30, 60, 90, 180].map(n => [n, `Last ${n} days`]), ["custom", "Custom date range"]]}
+        onChange={value => change("days", value)} />
+      {days === "custom" && [["from", "Start date"], ["to", "End date"]].map(([key, label]) =>
+        <label key={key} className="min-w-0 text-sm text-gray-200">{label}
+          <input type="date" className={control} value={filters[key]} aria-invalid={Boolean(scope.error)}
+            onChange={event => change(key, event.target.value)} />
+        </label>)}
+      <Select label="Minimum settled selections" value={minimum} options={[3, 5, 10, 15, 20, 30, 50, 100].map(n => [n, n])}
+        onChange={value => change("minimum", Number(value))} />
+      <Select label="Rows per page" value={pageSize} options={[25, 50, 100].map(n => [n, n])} onChange={value => change("pageSize", Number(value))} />
+    </div>
+    <div className="my-2 flex flex-wrap items-center gap-2">
+      <button type="button" className={scoringAction} onClick={reset}>Reset filters</button>
+      <p className="text-sm text-gray-300" role="status">
+        {scope.error ? "Result counts unavailable" : `${grouped.matching} matching · ${grouped.rows.length} qualifying · ${rows.length} displayed`}
+      </p>
+    </div>
+    {!scope.error && <p className="my-2 text-sm text-gray-300">
+      Overall lift compares with the filtered baseline of {summary.sample} settled selections. Exact-market lift uses
+      that same scope for the exact market. Both are differences in percentage points. Wilson intervals do not account
+      for multiple selections from the same fixture.
+      {view === "teams" && " Two-participant selections can appear for both teams. Team group totals are not additive."}
+      {view === "scores" && " Fixture scores are verified against original rows and exclude incomplete or conflicting fixtures."}
+    </p>}
+    {["odds", "recipes"].includes(view) && <div className="mb-2">
+      <p className="text-sm text-gray-300">ODDS1 and ODDS2 are home and away straight-win odds. Double Chance and goals prices require an explicitly recorded selection price.</p>
+      {!scope.error && <p className="text-sm text-gray-300">Usable odds · {summary.priced} of {summary.sample} scoped settled selections</p>}
+      {grouped.coverage.length > 0 && <details className="my-2 rounded border border-white/20 p-2">
+        <summary className="cursor-pointer text-sm font-semibold">Odds coverage by exact market</summary>
+        <ScoringTable title="Odds coverage by exact market" headers={["Market", "Settled", "Usable prices", "Coverage"]}
+          rows={grouped.coverage.map(item => ({key: item.key, values: [
+            item.label, item.sample, item.covered, percentText(100 * item.covered / item.sample),
+          ]}))} />
+      </details>}
+    </div>}
+    {!scope.error && summary.wins > 0 && <p className="my-2 text-sm text-gray-300">
+      Final scores verify {scope.diagnostics.confirmedWins} of {summary.wins} recorded wins.
+      {scope.diagnostics.contradictedWins > 0 && ` Scores contradict ${scope.diagnostics.contradictedWins} recorded wins.`}
+      {scope.diagnostics.winsWithPushScore > 0 && ` Scores indicate pushes for ${scope.diagnostics.winsWithPushScore} recorded wins.`}
+    </p>}
+    <details className="my-2 rounded-md border border-white/20 p-2 text-sm text-gray-300">
+      <summary className="cursor-pointer font-semibold text-white">Historical data quality</summary>
+      <div className="mt-2 grid gap-2">
+        <DiagnosticCounts label="Full dataset" counts={report.diagnostics} />
+        <DiagnosticCounts label="Filtered scope before group minimums" counts={scope.diagnostics} />
+        <p>Score and odds issues count canonical selections. Recorded outcomes and score verification are reported separately.</p>
+        <p>Unverified records can appear in all-time totals. Verified fixture counts, team attribution and recent windows require a usable fixture identity.</p>
+      </div>
+    </details>
+    {!scope.error && summary.sample > 0 && <details className="my-2 rounded-md border border-white/20 p-2 text-sm text-gray-300">
+      <summary className="cursor-pointer font-semibold text-white">Recent evidence in filtered scope</summary>
+      <RecentEvidence records={scope.records} />
+    </details>}
+    {scope.error && <p role="alert" className="my-1 text-sm text-amber-200">{scope.error}</p>}
+    {!rows.length ? <p className="rounded border border-white/20 p-3 text-sm text-gray-300">
+      {scope.error ? "Correct the historical date range to view results."
+        : !bets.length ? "No historical data is loaded."
+        : !scope.records.length ? "No historical selections match the filters."
+        : !summary.sample ? "The filtered selections have no settled wins or losses."
+        : grouped.matching ? `No groups meet the minimum of ${minimum} settled selections.`
+        : "No records qualify for this report view in the filtered scope."}
+    </p> : <>
+      <div className="tracker-table" role="region" tabIndex={0} aria-label="Scrollable Win Patterns table">
+        <table aria-label="Win Patterns results" className="w-full text-sm text-gray-200">
+          <thead className="bg-white/10"><tr>
+            {columns.map(([key, label]) => {
+              const actual = key === "rate" ? "rate" : key;
+              return <th key={key} scope="col" className={scoringCell}
+                aria-sort={sort.key === actual ? sort.direction === "asc" ? "ascending" : "descending" : undefined}>
+                {key === "interval" || key === "band" ? label :
+                  <button type="button" onClick={() => sortBy(key)}>{label}{sort.key === actual && <span aria-hidden="true">
+                    {sort.direction === "asc" ? " ↑" : " ↓"}
+                  </span>}</button>}
+              </th>;
+            })}
+            <th scope="col" className={scoringCell}>Details</th>
+          </tr></thead>
+          <tbody className="divide-y divide-white/10">
+            {rows.map(group => {
+              const key = `${viewKey}:${group.key}`;
+              const open = expanded.has(key);
+              const detailId = `${id}-${encodeURIComponent(key)}`;
+              return <Fragment key={key}>
+                <tr>
+                  <th scope="row" className={`${scoringCell} font-semibold`}>{group.label}</th>
+                  {columns.slice(1).map(([field]) => <td key={field} className={scoringCell}><GroupMetric group={group} field={field} /></td>)}
+                  <td className={scoringCell}><button type="button" className={scoringAction}
+                    aria-expanded={open} aria-controls={open ? detailId : undefined} onClick={() => toggle(key)}
+                    aria-label={`${open ? "Hide" : "Show"} details for ${group.label}${group.competition ? `, ${group.competition}` : ""}`}>
+                    {open ? "Hide" : "Details"}
+                  </button></td>
+                </tr>
+                {open && <tr id={detailId}><td className="border-t border-white/20 tracker-detail p-2" colSpan={columns.length + 1}>
+                  <SelectionDetails records={group.records} />
+                </td></tr>}
+              </Fragment>;
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-2"><ScoringPager label="Win Patterns pagination" page={page} pages={pages} onChange={setPage} /></div>
+    </>}
+  </section>;
+}
 
-export default WinPatternsTab;
+function RecentEvidence({records}) {
+  const {periods, tiedDays} = recentWinSelections(records);
+  return <>
+    <ScoringTable title="Recent settled selections" headers={["Period", "Settled", "Wins", "Losses", "Win rate", "95% Wilson interval"]}
+      rows={periods.map(({limit, sample, wins, losses, rate, interval}) => ({key: limit, values: [
+        `Last ${limit}`, sample, wins, losses, percentText(rate), intervalText(interval),
+      ]}))} />
+    {tiedDays > 0 && <p>{tiedDays} dates contain multiple selections. Same-day chronology is unverified. Fixture identity and exact market break ties.</p>}
+  </>;
+}
+
+function SelectionDetails({records}) {
+  const [requested, setPage] = useState(1);
+  const ordered = useMemo(() => [...records].sort((a,b) =>
+    Number(!a.date) - Number(!b.date) || compareDatedSelections(b,a)), [records]);
+  const pages = Math.max(1, Math.ceil(ordered.length / 10));
+  const page = Math.min(pages, requested);
+  return <div className="grid min-w-0 gap-2">
+    <RecentEvidence records={records} />
+    <ScoringTable title="Historical selection records"
+      headers={["Date", "Competition", "Fixture", "Exact market", "Attributed venue", "Recorded odds", "Verified score", "Recorded result", "Score outcome"]}
+      rows={ordered.slice((page - 1) * 10, page * 10).map(row => ({key: row.key, values: [
+        row.date ?? "Unresolved", [row.countryLabel, row.leagueLabel].filter(Boolean).join(" · "),
+        `${row.home || "—"} vs ${row.away || "—"}`, row.marketLabel || "Unknown",
+        row.scopedParticipants.map(item => `${item.name} (${item.venue})`).join(", ") || "Unattributed",
+        <><div>{row.odds.price === null ? row.odds.ambiguous ? "Ambiguous" : row.odds.invalid ? "Invalid" : "Unavailable"
+          : `${row.odds.price} · ${row.odds.source}`}</div>
+          <div className="text-xs">Straight-win reference prices · Home {row.odds.references.home.join(", ") || "—"} · Away {row.odds.references.away.join(", ") || "—"}</div></>,
+        row.score?.join("–") ?? "Unavailable", row.outcome, row.scoreOutcome ?? "Unavailable",
+      ]}))} />
+    {pages > 1 && <ScoringPager label="Selection history pagination" page={page} pages={pages} onChange={setPage} />}
+  </div>;
+}

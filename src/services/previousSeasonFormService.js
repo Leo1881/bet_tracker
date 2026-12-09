@@ -5,20 +5,8 @@
  * Season = Aug 1 → Jul 31 (European football calendar).
  */
 
-const MONTH_MAP = {
-  Jan: 0,
-  Feb: 1,
-  Mar: 2,
-  Apr: 3,
-  May: 4,
-  Jun: 5,
-  Jul: 6,
-  Aug: 7,
-  Sep: 8,
-  Oct: 9,
-  Nov: 10,
-  Dec: 11,
-};
+import {normalizeFixtureDate} from "../utils/fixtureDate";
+import {buildHistoricalMatchHistory} from "./historicalMatchService";
 
 const norm = (s) => String(s ?? "").trim();
 const low = (s) => norm(s).toLowerCase();
@@ -44,60 +32,8 @@ function teamsMatch(a, b) {
  * @returns {Date|null}
  */
 export function parseBetDate(bet) {
-  const dateStr = norm(bet?.DATE ?? bet?.date);
-  const betId = norm(bet?.BET_ID ?? bet?.bet_id);
-
-  if (!dateStr && !betId) return null;
-
-  // ISO / YYYY-MM-DD
-  if (dateStr.includes("T") || /^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
-    const d = new Date(dateStr.includes("T") ? dateStr : `${dateStr}T12:00:00`);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-
-  // BET_ID like "2026/05/01 - 534"
-  const idMatch = betId.match(/^(\d{4})\/(\d{2})\/(\d{2})/);
-  if (idMatch) {
-    const d = new Date(
-      Number(idMatch[1]),
-      Number(idMatch[2]) - 1,
-      Number(idMatch[3]),
-      12
-    );
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-
-  // DD-MMM (e.g. 06-Jul)
-  const m = dateStr.match(/^(\d{1,2})-([A-Za-z]{3})$/);
-  if (m) {
-    const day = Number(m[1]);
-    const month = MONTH_MAP[m[2]];
-    if (month == null) return null;
-    // Prefer year from BET_ID if present elsewhere in the string
-    const yearFromId = betId.match(/(20\d{2})/);
-    const year = yearFromId
-      ? Number(yearFromId[1])
-      : inferYearForMonthDay(month, day);
-    const d = new Date(year, month, day, 12);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-
-  const fallback = new Date(dateStr);
-  return Number.isNaN(fallback.getTime()) ? null : fallback;
-}
-
-/** Infer calendar year for a month/day using football-season context around "today". */
-function inferYearForMonthDay(monthIndex, day) {
-  const now = new Date();
-  const y = now.getFullYear();
-  // Build candidate in current and previous year; pick closest past-or-near date
-  const candidates = [y, y - 1, y + 1].map(
-    (yr) => new Date(yr, monthIndex, day, 12)
-  );
-  candidates.sort(
-    (a, b) => Math.abs(a - now) - Math.abs(b - now)
-  );
-  return candidates[0].getFullYear();
+  const date = normalizeFixtureDate(bet?.DATE ?? bet?.date, bet?.BET_ID ?? bet?.bet_id);
+  return date ? new Date(date + "T12:00:00") : null;
 }
 
 /** Season start year for a date (Aug–Jul). Aug 2025 → 2025; Mar 2026 → 2025. */
@@ -155,30 +91,15 @@ export function betHasAnyForm(bet) {
  * Build unique finished games (with scores) from historical Sheet1 bets.
  */
 export function buildUniqueGames(historyBets) {
-  const map = new Map();
-  for (const bet of historyBets || []) {
-    const homeTeam = norm(bet.HOME_TEAM);
-    const awayTeam = norm(bet.AWAY_TEAM);
-    const country = norm(bet.COUNTRY);
-    const league = norm(bet.LEAGUE);
-    const hs = parseInt(bet.HOME_SCORE, 10);
-    const as = parseInt(bet.AWAY_SCORE, 10);
-    if (!homeTeam || !awayTeam || Number.isNaN(hs) || Number.isNaN(as)) continue;
-    const date = parseBetDate(bet);
-    if (!date) continue;
-    const key = `${date.toISOString().slice(0, 10)}_${low(homeTeam)}_${low(awayTeam)}_${low(country)}_${low(league)}`;
-    if (map.has(key)) continue;
-    map.set(key, {
-      homeTeam,
-      awayTeam,
-      country,
-      league,
-      homeScore: hs,
-      awayScore: as,
-      date,
-    });
-  }
-  return [...map.values()];
+  return buildHistoricalMatchHistory(historyBets).matches.map(match => ({
+    homeTeam: norm(match.HOME_TEAM),
+    awayTeam: norm(match.AWAY_TEAM),
+    country: norm(match.COUNTRY),
+    league: norm(match.LEAGUE),
+    homeScore: match.HOME_SCORE,
+    awayScore: match.AWAY_SCORE,
+    date: new Date(match.normalizedDate + "T12:00:00"),
+  }));
 }
 
 /**
@@ -258,7 +179,7 @@ export function enrichBetWithPreviousSeasonForm(bet, uniqueGames) {
     return { bet, filled: false, seasonLabel: null };
   }
 
-  const fixtureDate = parseBetDate(bet) || new Date();
+  const fixtureDate = parseBetDate(bet);
   const range = getPreviousSeasonRange(fixtureDate);
   if (!range) return { bet, filled: false, seasonLabel: null };
 

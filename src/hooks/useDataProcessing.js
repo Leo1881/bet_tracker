@@ -4,7 +4,6 @@ import {
   getSortedLeagueData,
   getSortedCountryData,
   getSortedBlacklistData,
-  getSortedOddsData,
   getSortedAnalysisResults,
   getSortedSlipsData,
   getSortedTeamNotesData,
@@ -12,7 +11,6 @@ import {
   getDeduplicatedFilteredBets,
   hasActiveFilters,
   getUniqueValues,
-  toggleOddsRangeExpansion,
   toggleSlipExpansion,
 } from "../services/dataProcessingService";
 
@@ -48,11 +46,6 @@ export const useDataProcessing = (bets, filters) => {
     [bets]
   );
 
-  // Toggle expansion functions
-  const toggleOddsRange = useCallback((expandedOddsRanges, range) => {
-    return toggleOddsRangeExpansion(expandedOddsRanges, range);
-  }, []);
-
   const toggleSlip = useCallback((expandedSlips, betId) => {
     return toggleSlipExpansion(expandedSlips, betId);
   }, []);
@@ -62,14 +55,12 @@ export const useDataProcessing = (bets, filters) => {
     getDeduplicatedFilteredBetsData,
     areFiltersActive,
     getUniqueValuesForField,
-    toggleOddsRange,
     toggleSlip,
     // Direct service functions
     getSortedData,
     getSortedLeagueData,
     getSortedCountryData,
     getSortedBlacklistData,
-    getSortedOddsData,
     getSortedAnalysisResults,
     getSortedSlipsData,
     getSortedTeamNotesData,

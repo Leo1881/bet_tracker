@@ -14,7 +14,7 @@ export const SkeletonBlock = ({ className = "", style = {} }) => (
  * Skeleton for the main app loading (stats cards + header layout)
  */
 export const AppLoadingSkeleton = () => (
-  <div className="min-h-screen bg-gradient-to-br from-[#121212] via-[#1E1E1E] to-[#121212]">
+  <div className="tracker-app min-h-screen">
     <div className="w-full px-2 md:px-4 py-4 md:py-8">
       {/* Header skeleton */}
       <div className="text-center mb-8">
@@ -49,7 +49,7 @@ export const AppLoadingSkeleton = () => (
       </div>
 
       {/* Tab area skeleton */}
-      <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
+      <div className="tracker-panel">
         <div className="flex gap-2 mb-4 overflow-x-auto pb-2">
           {[1, 2, 3, 4, 5].map((i) => (
             <SkeletonBlock key={i} className="h-10 w-24 flex-shrink-0" />

@@ -1,6 +1,6 @@
 import { buildHistoricalMatchHistory } from "./historicalMatchService";
 import { getStraightWinHistory } from "./straightWinHistoryService";
-const row = (date, home, away, h, a, type = "Win") => ({ DATE: date, COUNTRY: "X", LEAGUE: "Y", HOME_TEAM: home, AWAY_TEAM: away, HOME_SCORE: h, AWAY_SCORE: a, BET_TYPE: type, RESULT: "Loss" });
+const row = (date, home, away, h, a, type = "Win") => ({ DATE: "2026-01-" + String(date).padStart(2, "0"), COUNTRY: "X", LEAGUE: "Y", HOME_TEAM: home, AWAY_TEAM: away, HOME_SCORE: h, AWAY_SCORE: a, BET_TYPE: type, RESULT: "Loss" });
 test("counts actual wins across markets, deduplicates and treats draws as non-wins", () => {
   const {matches} = buildHistoricalMatchHistory([row("1","A","B",2,0,"Double Chance"),row("1","A","B",2,0),row("2","A","B",0,0),row("3","A","B",0,1,"Over/Under")]);
   expect(getStraightWinHistory(matches,"A","X","Y","home")).toEqual({wins:1,total:3});

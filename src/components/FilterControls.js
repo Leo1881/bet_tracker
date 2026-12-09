@@ -1,207 +1,78 @@
-import React from "react";
+import { useId } from "react";
+import { outcomeLabels } from "../services/dashboardService";
 
-const FilterControls = ({
-  showFilters,
-  setShowFilters,
-  filters,
-  handleFilterChange,
-  getUniqueValues,
-  getBestPerformers,
-  setFilters,
-  setDataViewLoaded,
-}) => {
+const selectFields = [
+  ["team", "Team", "All teams"],
+  ["country", "Country", "All countries"],
+  ["league", "League", "All leagues"],
+  ["betType", "Market", "All markets"],
+  ["betSelection", "Selection", "All selections"],
+  ["result", "Outcome", "All outcomes"],
+];
+
+const controlClass = "tracker-control disabled:opacity-50";
+
+export default function FilterControls({
+  expanded, onToggle, filters, onChange, options, count, rangeError,
+  onReset, minimumSample, onMinimumSampleChange, defaultMinimumSample,
+}) {
+  const id = useId();
+  const sampleValid = Number.isSafeInteger(Number(minimumSample)) && Number(minimumSample) >= 1;
   return (
-    <>
-      {/* Filter Controls */}
-      <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6 mb-8">
-        <div
-          className={`flex items-center justify-between ${
-            showFilters ? "mb-4" : ""
-          }`}
-        >
-          <h2 className="text-xl font-bold text-white">Filters & Analytics</h2>
-          <button
-            onClick={() => setShowFilters(!showFilters)}
-            className="bg-[#3982db] hover:bg-[#2d6bb8] text-white px-4 py-2 rounded-lg transition-colors"
-          >
-            {showFilters ? "Hide Filters" : "Show Filters"}
-          </button>
-        </div>
-
-        {showFilters && (
-          <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-gray-300 text-sm mb-2">Team</label>
-              <select
-                value={filters.team}
-                onChange={(e) => handleFilterChange("team", e.target.value)}
-                className="w-full bg-white/20 text-white rounded-lg px-3 py-2 pr-16 border border-white/20"
-              >
-                <option value="">All Teams</option>
-                {getUniqueValues("TEAM_INCLUDED").map((team) => (
-                  <option key={team} value={team}>
-                    {team}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-gray-300 text-sm mb-2">
-                Bet Type
-              </label>
-              <select
-                value={filters.betType}
-                onChange={(e) => handleFilterChange("betType", e.target.value)}
-                className="w-full bg-white/20 text-white rounded-lg px-3 py-2 pr-16 border border-white/20"
-              >
-                <option value="">All Bet Types</option>
-                {getUniqueValues("BET_TYPE").map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-gray-300 text-sm mb-2">
-                Bet Selection
-              </label>
-              <select
-                value={filters.betSelection}
-                onChange={(e) =>
-                  handleFilterChange("betSelection", e.target.value)
-                }
-                className="w-full bg-white/20 text-white rounded-lg px-3 py-2 pr-16 border border-white/20"
-              >
-                <option value="">All Bet Selections</option>
-                {getUniqueValues("BET_SELECTION").map((selection) => (
-                  <option key={selection} value={selection}>
-                    {selection}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-gray-300 text-sm mb-2">
-                Country
-              </label>
-              <select
-                value={filters.country}
-                onChange={(e) => handleFilterChange("country", e.target.value)}
-                className="w-full bg-white/20 text-white rounded-lg px-3 py-2 pr-16 border border-white/20"
-              >
-                <option value="">All Countries</option>
-                {getUniqueValues("COUNTRY").map((country) => (
-                  <option key={country} value={country}>
-                    {country}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-gray-300 text-sm mb-2">League</label>
-              <select
-                value={filters.league}
-                onChange={(e) => handleFilterChange("league", e.target.value)}
-                className="w-full bg-white/20 text-white rounded-lg px-3 py-2 pr-16 border border-white/20"
-                disabled={!filters.country}
-              >
-                <option value="">
-                  {filters.country
-                    ? "All Leagues in " + filters.country
-                    : "Select Country First"}
-                </option>
-                {filters.country &&
-                  getUniqueValues("LEAGUE", { country: filters.country }).map(
-                    (league) => (
-                      <option key={league} value={league}>
-                        {league}
-                      </option>
-                    )
-                  )}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-gray-300 text-sm mb-2">Result</label>
-              <select
-                value={filters.result}
-                onChange={(e) => handleFilterChange("result", e.target.value)}
-                className="w-full bg-white/20 text-white rounded-lg px-3 py-2 pr-16 border border-white/20"
-              >
-                <option value="">All Results</option>
-                <option value="win">Win</option>
-                <option value="loss">Loss</option>
-                <option value="pending">Pending</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-gray-300 text-sm mb-2">
-                Min Win Rate (%)
-              </label>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                value={filters.minWinRate}
-                onChange={(e) =>
-                  handleFilterChange("minWinRate", e.target.value)
-                }
-                className="w-full bg-white/20 text-white rounded-lg px-3 py-2 pr-16 border border-white/20"
-                placeholder="0"
-              />
-            </div>
-
-            <div>
-              <label className="block text-gray-300 text-sm mb-2">
-                Max Win Rate (%)
-              </label>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                value={filters.maxWinRate}
-                onChange={(e) =>
-                  handleFilterChange("maxWinRate", e.target.value)
-                }
-                className="w-full bg-white/20 text-white rounded-lg px-3 py-2 pr-16 border border-white/20"
-                placeholder="100"
-              />
-            </div>
-
-            <div>
-              <label className="block text-gray-300 text-sm mb-2">
-                Clear Filters
-              </label>
-              <button
-                onClick={() => {
-                  setFilters({
-                    team: "",
-                    betType: "",
-                    betSelection: "",
-                    country: "",
-                    league: "",
-                    result: "",
-                    minWinRate: "",
-                    maxWinRate: "",
-                  });
-                  setDataViewLoaded(false);
-                }}
-                className="w-full bg-red-500 hover:bg-red-600 text-white px-3 py-2 rounded-lg transition-colors"
-              >
-                Clear All
-              </button>
-            </div>
-          </div>
-        )}
+    <section aria-label="Dashboard filters" className="tracker-card mb-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" aria-expanded={expanded} aria-controls={id} onClick={onToggle}
+          className="tracker-primary">
+          {expanded ? "Hide filters" : "Show filters"}
+        </button>
+        <span className="text-sm text-gray-300">{count} active {count === 1 ? "filter" : "filters"}</span>
+        {count > 0 && <button type="button" onClick={onReset}
+          className="tracker-button">
+          Reset filters
+        </button>}
       </div>
-    </>
+      <div id={id} hidden={!expanded}>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {selectFields.map(([field, label, all]) => (
+            <label key={field} className="min-w-0 text-sm text-gray-200">
+              <span className="mb-1 block">{label}</span>
+              <select className={controlClass} value={filters[field] ?? ""}
+                disabled={field === "league" && !filters.country}
+                onChange={event => onChange(field, event.target.value)}>
+                <option value="">{field === "league" && !filters.country ? "Select a country" : all}</option>
+                {(field === "result" ? Object.entries(outcomeLabels) : options[field]).map(([value, name]) => (
+                  <option key={value} value={value}>{name}</option>
+                ))}
+              </select>
+            </label>
+          ))}
+          {[["minWinRate", "Minimum team win rate (%)", "0"], ["maxWinRate", "Maximum team win rate (%)", "100"]]
+            .map(([field, label, placeholder]) => (
+              <label key={field} className="text-sm text-gray-200">
+                <span className="mb-1 block">{label}</span>
+                <input className={controlClass} type="number" min="0" max="100" step="any"
+                  placeholder={placeholder} value={filters[field] ?? ""}
+                  aria-invalid={Boolean(rangeError)} aria-describedby={`${id}-range`}
+                  onChange={event => onChange(field, event.target.value)} />
+              </label>
+            ))}
+          <label className="text-sm text-gray-200">
+            <span className="mb-1 block">Minimum settled sample for rankings</span>
+            <input className={controlClass} type="number" min="1" step="1"
+              value={minimumSample} aria-invalid={!sampleValid && minimumSample !== ""}
+              aria-describedby={sampleValid ? undefined : `${id}-sample`}
+              onChange={event => onMinimumSampleChange(event.target.value)} />
+            {!sampleValid && <span id={`${id}-sample`} className="mt-1 block text-amber-200">
+              Using the default of {defaultMinimumSample}. Enter a positive whole number.
+            </span>}
+          </label>
+        </div>
+        <p id={`${id}-range`} className="mt-3 text-sm text-gray-300">
+          Team rates use all historical settled selections involving each team in its competition.
+          With no team selected, either participant can qualify. A team needs at least one settled selection.
+        </p>
+      </div>
+      {rangeError && <p role="alert" className="mt-3 text-sm text-amber-200">{rangeError}</p>}
+    </section>
   );
-};
-
-export default FilterControls;
+}

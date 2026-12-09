@@ -12,27 +12,19 @@
 export const createSortHandlers = (sortConfigs, setters) => {
   const {
     sortConfig,
-    leagueSortConfig,
-    countrySortConfig,
     blacklistSortConfig,
-    oddsSortConfig,
     slipsSortConfig,
     analysisSortConfig,
     teamNotesSortConfig,
-    analyticsSortConfig,
     scoringSortConfig,
   } = sortConfigs;
 
   const {
     setSortConfig,
-    setLeagueSortConfig,
-    setCountrySortConfig,
     setBlacklistSortConfig,
-    setOddsSortConfig,
     setSlipsSortConfig,
     setAnalysisSortConfig,
     setTeamNotesSortConfig,
-    setAnalyticsSortConfig,
     setScoringSortConfig,
   } = setters;
 
@@ -44,25 +36,6 @@ export const createSortHandlers = (sortConfigs, setters) => {
     setSortConfig({ key, direction });
   };
 
-  const handleLeagueSort = (key) => {
-    let direction = "asc";
-    if (leagueSortConfig.key === key && leagueSortConfig.direction === "asc") {
-      direction = "desc";
-    }
-    setLeagueSortConfig({ key, direction });
-  };
-
-  const handleCountrySort = (key) => {
-    let direction = "asc";
-    if (
-      countrySortConfig.key === key &&
-      countrySortConfig.direction === "asc"
-    ) {
-      direction = "desc";
-    }
-    setCountrySortConfig({ key, direction });
-  };
-
   const handleBlacklistSort = (key) => {
     let direction = "asc";
     if (
@@ -72,14 +45,6 @@ export const createSortHandlers = (sortConfigs, setters) => {
       direction = "desc";
     }
     setBlacklistSortConfig({ key, direction });
-  };
-
-  const handleOddsSort = (key) => {
-    let direction = "asc";
-    if (oddsSortConfig.key === key && oddsSortConfig.direction === "asc") {
-      direction = "desc";
-    }
-    setOddsSortConfig({ key, direction });
   };
 
   const handleSlipsSort = (key) => {
@@ -112,48 +77,6 @@ export const createSortHandlers = (sortConfigs, setters) => {
     setTeamNotesSortConfig({ key, direction });
   };
 
-  const handleAnalyticsSort = (key) => {
-    let direction = "asc";
-    if (
-      analyticsSortConfig.key === key &&
-      analyticsSortConfig.direction === "asc"
-    ) {
-      direction = "desc";
-    }
-    setAnalyticsSortConfig({ key, direction });
-  };
-
-  // Enhanced analytics sort with multi-column support
-  const handleAnalyticsMultiSort = (key) => {
-    let direction = "asc";
-    let secondaryKey = null;
-
-    // Define secondary sort keys for better multi-column sorting
-    if (key === "winRate") {
-      secondaryKey = "totalBets"; // Sort by total bets as secondary
-    } else if (key === "totalBets") {
-      secondaryKey = "winRate"; // Sort by win rate as secondary
-    } else if (key === "wins") {
-      secondaryKey = "winRate"; // Sort by win rate as secondary
-    } else if (key === "losses") {
-      secondaryKey = "winRate"; // Sort by win rate as secondary
-    }
-
-    if (
-      analyticsSortConfig.key === key &&
-      analyticsSortConfig.direction === "asc"
-    ) {
-      direction = "desc";
-    }
-
-    setAnalyticsSortConfig({
-      key,
-      direction,
-      secondaryKey,
-      secondaryDirection: direction === "asc" ? "desc" : "asc",
-    });
-  };
-
   const handleScoringSort = (key) => {
     let direction = "asc";
     if (
@@ -167,15 +90,10 @@ export const createSortHandlers = (sortConfigs, setters) => {
 
   return {
     handleSort,
-    handleLeagueSort,
-    handleCountrySort,
     handleBlacklistSort,
-    handleOddsSort,
     handleSlipsSort,
     handleAnalysisSort,
     handleTeamNotesSort,
-    handleAnalyticsSort,
-    handleAnalyticsMultiSort,
     handleScoringSort,
   };
 };

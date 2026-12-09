@@ -66,6 +66,8 @@ CREATE TABLE IF NOT EXISTS betslip_recommendations (
     analysis_notes TEXT,
 
     -- Metadata
+    capture_kind VARCHAR(20),
+    recommendation_generated_at TIMESTAMPTZ,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW(),
     result_updated_at TIMESTAMP

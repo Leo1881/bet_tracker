@@ -1,3 +1,31 @@
+import {normalizeFixtureDate} from "../utils/fixtureDate";
+import { classifyMarketFamily as categorizeMarket } from "./marketClassificationService";
+import { fixtureKey, buildHistoricalMatchHistory } from "./historicalMatchService";
+
+const buildTeamFormIndex = (rows) => {
+  const { matches } = buildHistoricalMatchHistory(rows || []);
+  const formByTeam = new Map();
+  for (const match of matches) {
+    const date = new Date(match.DATE);
+    if (!Number.isFinite(date.getTime())) continue;
+    for (const [name, side] of [[match.HOME_TEAM, "H"], [match.AWAY_TEAM, "A"]]) {
+      const key = [name, match.COUNTRY, match.LEAGUE].map(v => String(v).trim().toLowerCase()).join("_");
+      if (!formByTeam.has(key)) formByTeam.set(key, []);
+      formByTeam.get(key).push({ date, outcome: match.outcome === "D" ? "D" : match.outcome === side ? "W" : "L" });
+    }
+  }
+  return formByTeam;
+};
+
+const summarizeTeamForm = (formByTeam, teamKey) => {
+  const form = (formByTeam.get(teamKey) || []).slice().sort((a,b) => b.date - a.date).slice(0,10);
+  return {
+      played: form.length,
+      wins: form.filter(g => g.outcome === "W").length,
+      draws: form.filter(g => g.outcome === "D").length,
+      losses: form.filter(g => g.outcome === "L").length,
+    };
+};
 /**
  * Analytics Service
  * Handles analytics functions for league, country, and team performance analysis
@@ -480,6 +508,7 @@ export const getNewestSlipDate = (bets) => {
  * @returns {Array} Array of top performing teams
  */
 export const getTopTeams = (deduplicatedBets) => {
+  const formByTeam = buildTeamFormIndex(deduplicatedBets);
   const teamStats = new Map();
   const teamBets = new Map(); // Store all bets for each team to sort by date
   // Anchor to newest BET_ID in the data so decay works even if sheet lags calendar today
@@ -495,26 +524,17 @@ export const getTopTeams = (deduplicatedBets) => {
     const league = bet.LEAGUE ?? bet.league;
     const betType = bet.BET_TYPE ?? bet.bet_type ?? "Unknown";
 
-    // Use TEAM_INCLUDED if available, otherwise use HOME_TEAM or AWAY_TEAM
-    let teamToAnalyze = teamIncluded || homeTeam || awayTeam;
-
-    if (!teamToAnalyze || !country || !league) return;
-
-    // Handle Over/Under bets - use the actual team name instead of bet type
-    if (
-      teamToAnalyze === "Over 1.5" ||
-      teamToAnalyze === "Over 0.5" ||
-      teamToAnalyze === "Under 1.5" ||
-      teamToAnalyze === "Under 0.5" ||
-      teamToAnalyze.includes("Over") ||
-      teamToAnalyze.includes("Under")
-    ) {
-      // For Over/Under bets, use the team from HOME_TEAM or AWAY_TEAM
-      teamToAnalyze = homeTeam || awayTeam;
+    const result = String(bet.RESULT ?? bet.result ?? "").toLowerCase();
+    if (!result.includes("win") && !result.includes("loss")) return;
+    if (!country || !league || categorizeMarket(betType) === "Other") return;
+    const names = categorizeMarket(betType) === "Over/Under"
+      ? [homeTeam, awayTeam] : [teamIncluded || homeTeam || awayTeam];
+    const participants = new Map();
+    for (const value of names) {
+      const name = String(value ?? "").trim();
+      if (name && !/^(over|under)\s*[\d.]+$/i.test(name)) participants.set(name.toLowerCase(), name);
     }
-
-    if (!teamToAnalyze) return;
-
+    for (const teamToAnalyze of participants.values()) {
     // Create unique key for team + country + league combination
     const teamKey = `${teamToAnalyze.toLowerCase()}_${country.toLowerCase()}_${league.toLowerCase()}`;
 
@@ -546,7 +566,6 @@ export const getTopTeams = (deduplicatedBets) => {
     teamBets.get(teamKey).push(bet);
 
     const team = teamStats.get(teamKey);
-    const result = (bet.RESULT ?? bet.result ?? "").toLowerCase();
     const slipDate = parseSlipDateFromBetId(bet);
     const weight = getRecencyWeight(slipDate, anchorDate);
 
@@ -571,7 +590,9 @@ export const getTopTeams = (deduplicatedBets) => {
         totalWithResult: 0,
       };
     }
-    team.betTypes[betType].total++;
+    if (result.includes("win") || result.includes("loss")) {
+      team.betTypes[betType].total++;
+    }
     if (result.includes("win")) {
       team.betTypes[betType].wins++;
       team.betTypes[betType].totalWithResult++;
@@ -584,6 +605,7 @@ export const getTopTeams = (deduplicatedBets) => {
     if (slipDate && (!team.lastBetDate || slipDate > team.lastBetDate)) {
       team.lastBetDate = slipDate;
     }
+    }
   });
 
   // Second pass: calculate recent performance from last 10 GAMES (not bets)
@@ -591,8 +613,6 @@ export const getTopTeams = (deduplicatedBets) => {
   teamBets.forEach((bets, teamKey) => {
     const team = teamStats.get(teamKey);
     if (!team) return;
-
-    const getDate = (b) => parseSlipDateFromBetId(b) || new Date(0);
 
     // Group settled bets by game (date + home + away)
     const gamesMap = new Map();
@@ -602,35 +622,60 @@ export const getTopTeams = (deduplicatedBets) => {
         return result.includes("win") || result.includes("loss");
       })
       .forEach((bet) => {
-        const home = bet.HOME_TEAM ?? bet.home_team ?? "";
-        const away = bet.AWAY_TEAM ?? bet.away_team ?? "";
-        const slipDate = parseSlipDateFromBetId(bet);
-        const dateKey = slipDate
-          ? `${slipDate.getFullYear()}-${String(slipDate.getMonth() + 1).padStart(2, "0")}-${String(slipDate.getDate()).padStart(2, "0")}`
-          : String(bet.DATE ?? bet.date ?? bet.Date ?? "");
-        const gameKey = `${dateKey}_${home}_${away}`;
+        const date = bet.DATE ?? bet.date ?? bet.Date;
+        const gameKey = fixtureKey({
+          DATE: date, BET_ID: bet.BET_ID ?? bet.bet_id,
+          COUNTRY: bet.COUNTRY ?? bet.country,
+          LEAGUE: bet.LEAGUE ?? bet.league,
+          HOME_TEAM: bet.HOME_TEAM ?? bet.home_team,
+          AWAY_TEAM: bet.AWAY_TEAM ?? bet.away_team,
+        });
+        if (!gameKey) return;
+        const matchDate = new Date(normalizeFixtureDate(date, bet.BET_ID ?? bet.bet_id));
+        if (!Number.isFinite(matchDate.getTime())) return;
         if (!gamesMap.has(gameKey)) {
-          gamesMap.set(gameKey, { date: getDate(bet), bets: [] });
+          gamesMap.set(gameKey, { date: matchDate, bets: [] });
         }
         gamesMap.get(gameKey).bets.push(bet);
       });
 
-    // Sort games by slip date (newest first), take last 10 games
+    // Preserve bet-level totals while exposing separate fixture and selection evidence.
+    team.uniqueFixtures = gamesMap.size;
+    team.uniqueSelections = 0;
+    team.uniqueSelectionWins = 0;
+    team.uniqueSelectionLosses = 0;
+    team.conflictingSelections = 0;
+    for (const game of gamesMap.values()) {
+      const selections = new Map();
+      for (const bet of game.bets) {
+        const type = String(bet.BET_TYPE ?? bet.bet_type ?? "").trim().toLowerCase();
+        const selection = String(bet.BET_SELECTION ?? bet.bet_selection ?? "").trim().toLowerCase().replace(/\s+/g, "");
+        if (!type || !selection) continue;
+        const key = JSON.stringify([type, selection]);
+        if (!selections.has(key)) selections.set(key, new Set());
+        const result = String(bet.RESULT ?? bet.result ?? "").toLowerCase();
+        selections.get(key).add(result.includes("win") ? "win" : "loss");
+      }
+      game.selections = selections;
+      for (const outcomes of selections.values()) {
+        if (outcomes.size !== 1) { team.conflictingSelections++; continue; }
+        team.uniqueSelections++;
+        if (outcomes.has("win")) team.uniqueSelectionWins++;
+        else team.uniqueSelectionLosses++;
+      }
+    }
+    team.uniqueSelectionWinRate = team.uniqueSelections
+      ? Number((100 * team.uniqueSelectionWins / team.uniqueSelections).toFixed(1))
+      : 0;
+
+    // Sort games by match date (newest first), take last 10 games
     const last10Games = Array.from(gamesMap.values())
       .sort((a, b) => b.date - a.date)
       .slice(0, 10);
 
-    let recentWins = 0;
-    last10Games.forEach((game) => {
-      // Game = win if any bet won, loss if all lost
-      const hasWin = game.bets.some((b) =>
-        (b.RESULT ?? b.result ?? "").toLowerCase().includes("win")
-      );
-      if (hasWin) recentWins++;
-    });
-
-    team.recentBets = last10Games.length;
-    team.recentWins = recentWins;
+    const recent = last10Games.flatMap(game => [...game.selections.values()].filter(v => v.size === 1));
+    team.recentBets = recent.length;
+    team.recentWins = recent.filter(v => v.has("win")).length;
 
     // Calculate win rates (raw + recency-weighted)
     const totalBetsWithResult = team.wins + team.losses;
@@ -650,51 +695,24 @@ export const getTopTeams = (deduplicatedBets) => {
 
   // Convert to array and calculate composite score
   const teamsArray = Array.from(teamStats.values() || [])
-    .filter((team) => team && team.totalBets >= 10) // Only teams with at least 10 settled bets
+    .filter((team) => team && team.uniqueSelections >= 10) // Only teams with at least 10 settled bets
     .map((team) => {
       // Wilson on recency-weighted wins/total so old hot streaks fade
       const wilsonScore = calculateWilsonScore(
-        team.weightedWins || 0,
-        team.weightedTotal || 0
+        team.uniqueSelectionWins || 0,
+        team.uniqueSelections || 0
       );
       const wilsonWinRate = wilsonScore * 100; // Convert to percentage
 
       // Calculate composite score using Wilson Score (win rate 50%, total wins 30%, recent performance 20%)
       const winRateScore = wilsonWinRate * 0.5;
-      const totalWinsScore = Math.min((team.wins || 0) * 2, 100) * 0.3; // Cap at 50 wins
+      const totalWinsScore = Math.min((team.uniqueSelectionWins || 0) * 2, 100) * 0.3; // Cap at 50 wins
       const recentPerformanceScore = (team.recentWinRate || 0) * 0.2;
 
       // Add volume bonus for statistical reliability (more bets = more reliable)
-      const volumeBonus = Math.min(team.totalBets * 0.2, 5); // Max 5 point bonus for 25+ bets
+      const volumeBonus = Math.min(team.uniqueSelections * 0.2, 5); // Max 5 point bonus for 25+ bets
 
-      // Calculate bet type specialization bonus
-      let betTypeBonus = 0;
-      if (team.betTypes && Object.keys(team.betTypes).length > 0) {
-        // Find the best performing bet type for this team
-        const bestBetType = Object.entries(team.betTypes)
-          .filter(([_, stats]) => stats.totalWithResult >= 3) // At least 3 bets with results
-          .map(([betType, stats]) => ({
-            betType,
-            winRate:
-              stats.totalWithResult > 0
-                ? (stats.wins / stats.totalWithResult) * 100
-                : 0,
-            volume: stats.totalWithResult,
-          }))
-          .sort((a, b) => b.winRate - a.winRate)[0];
-
-        if (bestBetType && bestBetType.winRate > 60) {
-          // Give bonus for teams that excel at specific bet types
-          betTypeBonus = Math.min((bestBetType.winRate - 60) * 0.1, 5); // Max 5 point bonus
-        }
-      }
-
-      const compositeScore =
-        winRateScore +
-        totalWinsScore +
-        recentPerformanceScore +
-        betTypeBonus +
-        volumeBonus;
+      const compositeScore = winRateScore + totalWinsScore + recentPerformanceScore + volumeBonus;
 
       // Generate bet type breakdown - sort by Wilson score (win rate + volume)
       const betTypeBreakdown = Object.entries(team.betTypes || {})
@@ -718,6 +736,7 @@ export const getTopTeams = (deduplicatedBets) => {
 
       return {
         ...team,
+        teamForm: summarizeTeamForm(formByTeam, team.teamKey),
         team: team.teamName, // Map teamName to team for compatibility
         total: team.totalBets, // Map totalBets to total for compatibility
         compositeScore,
@@ -732,13 +751,7 @@ export const getTopTeams = (deduplicatedBets) => {
 };
 
 /** Collapse Sheet1 BET_TYPE into SW / DC / O-U */
-const categorizeMarket = (betType) => {
-  const t = String(betType ?? "").toLowerCase();
-  if (t.includes("double chance")) return "Double Chance";
-  if (t.includes("over") || t.includes("under")) return "Over/Under";
-  if (t.includes("win") || !t) return "Straight Win";
-  return "Other";
-};
+
 
 /** Must have a settled bet within this many days of the newest slip to stay on Top Teams. */
 export const TOP_TEAMS_ACTIVE_WITHIN_DAYS = 90;
@@ -785,7 +798,6 @@ export const getTopTeamsByBestMarket = (
         bet.HOME_TEAM ?? bet.home_team ?? bet.AWAY_TEAM ?? bet.away_team ?? "",
       ).trim();
     }
-    if (!team || junk.test(team)) continue;
 
     const country = String(bet.COUNTRY ?? bet.country ?? "").trim();
     const league = String(bet.LEAGUE ?? bet.league ?? "").trim();
@@ -795,53 +807,75 @@ export const getTopTeamsByBestMarket = (
     if (market === "Other") continue;
     if (forceMarket && market !== forceMarket) continue;
 
-    const teamKey = `${team.toLowerCase()}_${country.toLowerCase()}_${league.toLowerCase()}`;
-    const marketKey = `${teamKey}|${market}`;
-    const slipDate = parseSlipDateFromBetId(bet);
-
-    if (!teamBets.has(teamKey)) teamBets.set(teamKey, []);
-    teamBets.get(teamKey).push(bet);
-
-    if (slipDate) {
-      const prev = teamLastSlip.get(teamKey);
-      if (!prev || slipDate > prev) teamLastSlip.set(teamKey, slipDate);
+    // Goals selections describe the fixture, not just the selected team.
+    const participants = market === "Over/Under"
+      ? [bet.HOME_TEAM ?? bet.home_team, bet.AWAY_TEAM ?? bet.away_team]
+      : [team];
+    const teams = new Map();
+    for (const participant of participants) {
+      const name = String(participant ?? "").trim();
+      if (name && !junk.test(name)) teams.set(name.toLowerCase(), name);
     }
+    for (const team of teams.values()) {
+      const teamKey = `${team.toLowerCase()}_${country.toLowerCase()}_${league.toLowerCase()}`;
+      const marketKey = `${teamKey}|${market}`;
+      const slipDate = parseSlipDateFromBetId(bet);
 
-    if (!marketStats.has(marketKey)) {
-      marketStats.set(marketKey, {
-        teamName: team,
-        country,
-        league,
-        teamKey,
-        market,
-        wins: 0,
-        losses: 0,
-        weightedWins: 0,
-        weightedTotal: 0,
-        games: new Map(),
+      if (!teamBets.has(teamKey)) teamBets.set(teamKey, []);
+      teamBets.get(teamKey).push(bet);
+
+      if (slipDate) {
+        const prev = teamLastSlip.get(teamKey);
+        if (!prev || slipDate > prev) teamLastSlip.set(teamKey, slipDate);
+      }
+
+      if (!marketStats.has(marketKey)) {
+        marketStats.set(marketKey, {
+          teamName: team,
+          country,
+          league,
+          teamKey,
+          market,
+          wins: 0,
+          losses: 0,
+          weightedWins: 0,
+          weightedTotal: 0,
+          games: new Map(),
+        });
+      }
+      const o = marketStats.get(marketKey);
+      const weight = getRecencyWeight(slipDate, anchorDate);
+      const isWin = result.includes("win");
+      if (isWin) {
+        o.wins += 1;
+        o.weightedWins += weight;
+      } else {
+        o.losses += 1;
+      }
+      o.weightedTotal += weight;
+
+      const date = bet.DATE ?? bet.date ?? bet.Date;
+      const gameKey = fixtureKey({
+        DATE: date, BET_ID: bet.BET_ID ?? bet.bet_id, COUNTRY: country, LEAGUE: league,
+        HOME_TEAM: bet.HOME_TEAM ?? bet.home_team,
+        AWAY_TEAM: bet.AWAY_TEAM ?? bet.away_team,
       });
+      if (gameKey) {
+        const matchDate = new Date(normalizeFixtureDate(date, bet.BET_ID ?? bet.bet_id));
+        if (!o.games.has(gameKey)) {
+          o.games.set(gameKey, { date: matchDate, win: false, selections: new Map() });
+        }
+        const game = o.games.get(gameKey);
+        if (isWin) game.win = true;
+        const type = String(bet.BET_TYPE ?? bet.bet_type ?? "").trim().toLowerCase();
+        const selection = String(bet.BET_SELECTION ?? bet.bet_selection ?? "").trim().toLowerCase().replace(/\s+/g, "");
+        if (type && selection) {
+          const key = JSON.stringify([type, selection]);
+          if (!game.selections.has(key)) game.selections.set(key, new Set());
+          game.selections.get(key).add(isWin ? "win" : "loss");
+        }
+      }
     }
-    const o = marketStats.get(marketKey);
-    const weight = getRecencyWeight(slipDate, anchorDate);
-    const isWin = result.includes("win");
-    if (isWin) {
-      o.wins += 1;
-      o.weightedWins += weight;
-    } else {
-      o.losses += 1;
-    }
-    o.weightedTotal += weight;
-
-    const home = bet.HOME_TEAM ?? bet.home_team ?? "";
-    const away = bet.AWAY_TEAM ?? bet.away_team ?? "";
-    const dateKey = slipDate
-      ? `${slipDate.getFullYear()}-${String(slipDate.getMonth() + 1).padStart(2, "0")}-${String(slipDate.getDate()).padStart(2, "0")}`
-      : String(bet.DATE ?? bet.date ?? "");
-    const gameKey = `${dateKey}_${home}_${away}`;
-    if (!o.games.has(gameKey)) {
-      o.games.set(gameKey, { date: slipDate || new Date(0), win: false });
-    }
-    if (isWin) o.games.get(gameKey).win = true;
   }
 
   const isActive = (teamKey) => {
@@ -851,31 +885,43 @@ export const getTopTeamsByBestMarket = (
     return anchorDate.getTime() - last.getTime() <= activeMs;
   };
 
+  const formByTeam = buildTeamFormIndex(deduplicatedBets);
   const marketRows = [];
   for (const o of marketStats.values()) {
     const settled = o.wins + o.losses;
-    if (settled < minSettled) continue;
+
 
     const winRate = settled > 0 ? (o.wins / settled) * 100 : 0;
     const weightedWinRate =
       o.weightedTotal > 0
         ? (o.weightedWins / o.weightedTotal) * 100
         : winRate;
-    const wilsonWinRate =
-      calculateWilsonScore(o.weightedWins, o.weightedTotal) * 100;
 
-    const last10 = [...o.games.values()]
+
+    let uniqueSelectionWins = 0, uniqueSelectionLosses = 0, conflictingSelections = 0;
+    for (const game of o.games.values()) {
+      for (const outcomes of game.selections.values()) {
+        if (outcomes.size !== 1) { conflictingSelections++; continue; }
+        if (outcomes.has("win")) uniqueSelectionWins++;
+        else uniqueSelectionLosses++;
+      }
+    }
+    const uniqueSelections = uniqueSelectionWins + uniqueSelectionLosses;
+    if (uniqueSelections < minSettled) continue;
+    const wilsonWinRate = calculateWilsonScore(uniqueSelectionWins, uniqueSelections) * 100;
+    const last10 = [...o.games.values()].filter(g => Number.isFinite(g.date.getTime()))
       .sort((a, b) => b.date - a.date)
       .slice(0, 10);
-    const recentWins = last10.filter((g) => g.win).length;
-    const recentWinRate =
-      last10.length > 0 ? (recentWins / last10.length) * 100 : 0;
+    const recentOutcomes = last10.flatMap(g => [...g.selections.values()].filter(v => v.size === 1));
+    const recentWins = recentOutcomes.filter(v => v.has("win")).length;
+    const recentWinRate = recentOutcomes.length ? 100 * recentWins / recentOutcomes.length : 0;
+    const teamForm = summarizeTeamForm(formByTeam, o.teamKey);
 
     const compositeScore =
       wilsonWinRate * 0.5 +
-      Math.min(o.wins * 2, 100) * 0.3 +
+      Math.min(uniqueSelectionWins * 2, 100) * 0.3 +
       recentWinRate * 0.2 +
-      Math.min(settled * 0.2, 5);
+      Math.min(uniqueSelections * 0.2, 5);
 
     marketRows.push({
       teamName: o.teamName,
@@ -886,11 +932,18 @@ export const getTopTeamsByBestMarket = (
       wins: o.wins,
       losses: o.losses,
       totalBets: settled,
+      uniqueFixtures: o.games.size,
+      uniqueSelections,
+      uniqueSelectionWins,
+      uniqueSelectionLosses,
+      conflictingSelections,
+      uniqueSelectionWinRate: uniqueSelections ? Number((100 * uniqueSelectionWins / uniqueSelections).toFixed(1)) : 0,
       winRate: parseFloat(winRate.toFixed(1)),
       weightedWinRate: parseFloat(weightedWinRate.toFixed(1)),
       wilsonWinRate,
       recentWins,
-      recentBets: last10.length,
+      recentBets: recentOutcomes.length,
+      teamForm,
       recentWinRate: parseFloat(recentWinRate.toFixed(1)),
       compositeScore,
       lastBetDate: teamLastSlip.get(o.teamKey) || null,

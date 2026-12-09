@@ -760,9 +760,9 @@ const TeamUploadTab = ({
   );
 
   return (
-    <div className="p-6">
+    <div className="tracker-panel">
       <div className="mb-6">
-        <h2 className="text-2xl font-bold text-white mb-2">Team Upload</h2>
+        <h2 className="tracker-heading mb-2">Team Upload</h2>
         <p className="text-gray-400">
           Upload teams from Google Sheet and get data-driven recommendations for betting
         </p>
@@ -825,11 +825,11 @@ const TeamUploadTab = ({
           </div>
 
           {/* Unified Table */}
-          <div className="bg-white/10 backdrop-blur-sm rounded-lg border border-white/20 p-4">
+          <div className="tracker-card">
             <h4 className="text-lg font-semibold text-white mb-3">
               All Teams ({getAllTeams().length})
             </h4>
-            <div className="overflow-x-auto">
+            <div className="tracker-table">
               <table className="w-full">
                 <thead className="bg-white/10">
                   <tr>

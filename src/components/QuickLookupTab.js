@@ -1015,8 +1015,8 @@ const QuickLookupTab = ({ teamAnalytics, scoringAnalysis, bets }) => {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-lg p-6">
-        <h2 className="text-2xl font-bold text-white mb-4">Quick Team Lookup</h2>
+      <div className="tracker-panel">
+        <h2 className="tracker-heading mb-4">Quick Team Lookup</h2>
         <p className="text-gray-400 mb-4">
           Search for a team to view complete performance overview and historical statistics
         </p>
@@ -1033,7 +1033,7 @@ const QuickLookupTab = ({ teamAnalytics, scoringAnalysis, bets }) => {
           />
           <button
             onClick={handleSearch}
-            className="px-6 py-2 bg-[#3982db] text-white rounded-lg hover:bg-[#2d6fc7] transition-colors font-semibold"
+            className="tracker-primary"
           >
             Search
           </button>
@@ -1268,7 +1268,7 @@ const QuickLookupTab = ({ teamAnalytics, scoringAnalysis, bets }) => {
       )}
 
       {searchResults.length === 0 && searchTerm && (
-        <div className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-lg p-6 text-center">
+        <div className="tracker-panel text-center">
           <p className="text-gray-400">No teams found matching "{searchTerm}"</p>
         </div>
       )}

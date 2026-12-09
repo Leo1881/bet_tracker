@@ -1,3 +1,8 @@
+export function sampleLabel(count) {
+  return count === 0 ? "none" : count < 3 ? "insufficient" :
+    count < 7 ? "very limited" : count < 20 ? "limited" : "standard";
+}
+
 const norm=v=>String(v??"").trim().toLowerCase();
 export function marketOf(row){
  const t=norm(row.BET_TYPE),s=norm(row.BET_SELECTION);

@@ -23,7 +23,7 @@ export const generatePDFReport = async (
 
   try {
     // Import jsPDF dynamically to avoid issues with SSR
-    const { default: jsPDF } = await import("jspdf");
+    const { jsPDF } = await import("jspdf");
 
     const pdf = new jsPDF("l", "mm", "a4");
     const pageHeight = pdf.internal.pageSize.getHeight();

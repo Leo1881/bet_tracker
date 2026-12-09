@@ -1,90 +1,91 @@
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
+
+const tabs = [
+  { id: "betAnalysis", label: "Bet Analysis", icon: "📊" },
+  { id: "recommendations", label: "Bet Recommendations", icon: "🎯" },
+  { id: "teamUpload", label: "Team Upload", icon: "📤" },
+  { id: "quickLookup", label: "Quick Lookup", icon: "🔎" },
+  { id: "query", label: "Query", icon: "🔍" },
+  { id: "betSlips", label: "Bet Slips", icon: "📝" },
+  { id: "lossPatterns", label: "Loss Patterns", icon: "📉" },
+  { id: "winPatterns", label: "Win Patterns", icon: "📈" },
+  { id: "avoidTeams", label: "Avoid Teams", icon: "🚫" },
+  { id: "performance", label: "Performance", icon: "⚡" },
+  { id: "topTeams", label: "Top Teams", icon: "🏆" },
+  { id: "swOuCombo", label: "Combo", icon: "🔗" },
+  { id: "scoringAnalysis", label: "Scoring Analysis", icon: "⚽" },
+  { id: "predictionAccuracy", label: "Prediction Accuracy", icon: "🎯" },
+  { id: "recommendationAnalysis", label: "Recommendation Analysis", icon: "📋" },
+  { id: "data", label: "Data View", icon: "📊" },
+];
+
+const activeTabIds = new Set([...tabs.map(tab => tab.id), "dailyGames", "teamNotes"]);
+
+export function resolveActiveTab(tab) {
+  return activeTabIds.has(tab) ? tab : "data";
+}
 
 const TabNavigation = ({ activeTab, setActiveTab }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  
-  const tabs = [
-    { id: "betAnalysis", label: "Bet Analysis", icon: "📊" },
-    { id: "recommendations", label: "Bet Recommendations", icon: "🎯" },
-    { id: "teamUpload", label: "Team Upload", icon: "📤" },
-    { id: "quickLookup", label: "Quick Lookup", icon: "🔎" },
-    { id: "query", label: "Query", icon: "🔍" },
-    { id: "betSlips", label: "Bet Slips", icon: "📝" },
-    { id: "lossPatterns", label: "Loss Patterns", icon: "📉" },
-    { id: "winPatterns", label: "Win Patterns", icon: "📈" },
-    { id: "avoidTeams", label: "Avoid Teams", icon: "🚫" },
-    { id: "analytics", label: "Analytics", icon: "📈" },
-    { id: "performance", label: "Performance", icon: "⚡" },
-    { id: "odds", label: "Odds", icon: "💰" },
-    { id: "topTeams", label: "Top Teams", icon: "🏆" },
-    { id: "swOuCombo", label: "Combo", icon: "🔗" },
-    { id: "scoringAnalysis", label: "Scoring Analysis", icon: "⚽" },
-    { id: "predictionAccuracy", label: "Prediction Accuracy", icon: "🎯" },
-    { id: "recommendationAnalysis", label: "Recommendation Analysis", icon: "📋" },
-    { id: "data", label: "Data View", icon: "📊" },
-  ];
-
+  const mobileMenuId = useId();
   const activeTabData = tabs.find(tab => tab.id === activeTab);
 
   return (
-    <div className="mb-6 w-full">
+    <nav aria-label="Bet Tracker views" className="tracker-card mb-6 w-full p-2">
       {/* Mobile Navigation */}
       <div className="block md:hidden">
         {/* Mobile Tab Selector */}
         <button
-          onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          className="w-full bg-white/10 backdrop-blur-sm border border-white/20 rounded-lg p-4 text-left flex items-center justify-between text-white hover:bg-white/20 transition-colors"
+          type="button"
+          aria-expanded={isMobileMenuOpen}
+          aria-controls={mobileMenuId}
+          onClick={() => setIsMobileMenuOpen(open => !open)}
+          className="tracker-button flex w-full items-center justify-between text-left"
         >
           <div className="flex items-center">
             <span className="text-xl mr-3">{activeTabData?.icon}</span>
-            <span className="font-semibold">{activeTabData?.label}</span>
+            <span className="font-semibold">{activeTabData?.label ?? "Choose a view"}</span>
           </div>
-          <span className="text-gray-400">
+          <span className="text-gray-400" aria-hidden="true">
             {isMobileMenuOpen ? "▲" : "▼"}
           </span>
         </button>
 
         {/* Mobile Tab Menu */}
-        {isMobileMenuOpen && (
-          <div className="mt-2 bg-white/10 backdrop-blur-sm border border-white/20 rounded-lg overflow-hidden">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  setIsMobileMenuOpen(false);
-                }}
-                className={`w-full text-left px-4 py-3 flex items-center transition-colors ${
-                  activeTab === tab.id
-                    ? "bg-[#3982db] text-white"
-                    : "text-gray-300 hover:bg-white/20"
-                }`}
-              >
-                <span className="text-lg mr-3">{tab.icon}</span>
-                <span className="font-medium">{tab.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        <div id={mobileMenuId} hidden={!isMobileMenuOpen} className="mt-2">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => {
+                setActiveTab(tab.id);
+                setIsMobileMenuOpen(false);
+              }}
+              type="button"
+              aria-current={activeTab === tab.id ? "page" : undefined}
+              className="tracker-nav-item flex w-full items-center"
+            >
+              <span className="text-lg mr-3">{tab.icon}</span>
+              <span className="font-medium">{tab.label}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Desktop Navigation */}
-      <div className="hidden md:flex space-x-1 w-full overflow-x-auto pb-2">
+      <div className="hidden w-full flex-wrap gap-1 md:flex">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`flex-shrink-0 px-4 py-3 rounded-lg font-semibold transition-colors min-w-[120px] ${
-              activeTab === tab.id
-                ? "bg-[#3982db] text-white"
-                : "bg-white/10 text-gray-300 hover:bg-white/20"
-            }`}
+            type="button"
+            aria-current={activeTab === tab.id ? "page" : undefined}
+            className="tracker-nav-item"
           >
             {tab.label}
           </button>
         ))}
       </div>
-    </div>
+    </nav>
   );
 };
 

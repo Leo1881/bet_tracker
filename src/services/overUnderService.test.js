@@ -37,3 +37,17 @@ test("FB-13 league context excludes selected team fixtures",()=>{
  expect(c.components.leagueScore).toBe(0);
  expect(c.mandatoryRejected).toBe(true);
 });
+
+test("recent and league components exclude normalized same-day and future results", () => {
+  const fixture = {...bet, DATE: "30-Nov", BET_ID: "2026/11/29 - 001"};
+  const late = [
+    {...row(30, "A", "B", 8, 8), DATE: "30-Nov", BET_ID: "2026/11/29 - 001"},
+    {...row(30, "C", "D", 8, 8), DATE: "2026-12-01"},
+  ];
+  const other = Array.from({length: 20}, (_, i) => row(i + 1, "C", "D", 0, 0));
+  const report = evaluateOverUnder(buildHistoricalMatchHistory([...seven, ...other, ...late]).matches, fixture, (w, n) => w / n);
+  const over = report.candidates[0];
+  expect(report.recentEstimate).toBe(2);
+  expect(over.leagueSample).toBe(20);
+  expect(over.components.leagueScore).toBe(0);
+});

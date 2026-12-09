@@ -1,0 +1,48 @@
+const predictionFields = ['odds1', 'odds2', 'oddsx', 'recommendation', 'confidence_score', 'reasoning', 'primary_recommendation', 'primary_confidence', 'primary_reasoning', 'secondary_recommendation', 'secondary_confidence', 'secondary_reasoning', 'tertiary_recommendation', 'tertiary_confidence', 'tertiary_reasoning', 'best_bet_recommendation', 'best_bet_confidence', 'best_bet_type', 'loss_rules_applied', 'model_score', 'risk_classification', 'evidence_classification', 'score_evidence', 'engine_version', 'market_odds', 'capture_kind'];
+const numericFields = new Set([
+  "odds1", "odds2", "oddsx", "confidence_score", "primary_confidence",
+  "secondary_confidence", "tertiary_confidence", "best_bet_confidence",
+  "model_score", "market_odds",
+]);
+
+function originalPrediction(row, generatedAt) {
+  const prediction = {};
+  for (const key of predictionFields) {
+    let value = row[key];
+    if (value == null || value === "") continue;
+    if (numericFields.has(key)) {
+      value = Number(value);
+      if (!Number.isFinite(value)) continue;
+    }
+    prediction[key] = value;
+  }
+  if (generatedAt) prediction.recommendation_generated_at = generatedAt;
+  return prediction;
+}
+
+const fixtureJoin = `SELECT r.*, f.original_prediction, f.reconciliation,
+  to_char(f.fixture_date, 'YYYY-MM-DD') AS fixture_date_iso,
+  f.actual_home_score AS fixture_home_score, f.actual_away_score AS fixture_away_score
+  FROM betslip_recommendations r JOIN recommendation_fixtures f ON f.id = r.fixture_id`;
+
+const settledProspective = `${fixtureJoin}
+  WHERE (NULLIF(TRIM(r.actual_result), '') IS NOT NULL OR f.actual_home_score IS NOT NULL)
+    AND COALESCE(r.capture_kind, 'live') = 'live'
+    AND COALESCE(f.original_prediction->>'capture_kind', 'live') = 'live'
+    AND COALESCE((f.reconciliation->>'prospective_eligible')::boolean, true)
+  ORDER BY r.id`;
+
+function projectFixture({original_prediction, fixture_date_iso, fixture_home_score, fixture_away_score, ...row}) {
+  const {capture_kind, recommendation_generated_at, ...prediction} = original_prediction;
+  return {
+    ...row,
+    ...Object.fromEntries(predictionFields.filter(key => key !== "capture_kind").map(key => [key, prediction[key] ?? null])),
+    date: fixture_date_iso,
+    original_capture_kind: capture_kind ?? null,
+    original_recommendation_generated_at: recommendation_generated_at ?? null,
+    actual_home_score: fixture_home_score ?? row.actual_home_score,
+    actual_away_score: fixture_away_score ?? row.actual_away_score,
+  };
+}
+
+module.exports = {predictionFields, originalPrediction, fixtureJoin, settledProspective, projectFixture};

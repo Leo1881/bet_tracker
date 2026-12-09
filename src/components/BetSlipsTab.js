@@ -71,9 +71,9 @@ const BetSlipsTab = ({
   attachPredictionsToBetslip,
 }) => {
   return (
-    <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
+    <div className="tracker-panel">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-bold text-white">Bet Slips Performance</h3>
+        <h3 className="tracker-heading">Bet Slips Performance</h3>
         <div className="flex items-center space-x-2">
           <input
             type="checkbox"
@@ -93,25 +93,25 @@ const BetSlipsTab = ({
         const summary = getBetSlipsSummary();
         return (
           <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-white">
                 {summary.totalSlips}
               </div>
               <div className="text-gray-300 text-sm">Total Slips</div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-blue-400">
                 {summary.overallSuccessRate.toFixed(1)}%
               </div>
               <div className="text-gray-300 text-sm">Overall Success Rate</div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-yellow-400">
                 {summary.averageBetsPerSlip.toFixed(1)}
               </div>
               <div className="text-gray-300 text-sm">Avg Bets per Slip</div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-green-400">
                 {summary.bestPerformingSlip
                   ? summary.bestPerformingSlip.winRate.toFixed(1) + "%"
@@ -121,13 +121,13 @@ const BetSlipsTab = ({
                 Best Slip Success Rate
               </div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-green-400">
                 {summary.averageWins.toFixed(1)}
               </div>
               <div className="text-gray-300 text-sm">Avg Wins per Slip</div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-red-400">
                 {summary.averageLosses.toFixed(1)}
               </div>
@@ -138,7 +138,7 @@ const BetSlipsTab = ({
       })()}
 
       {/* Slips Table */}
-      <div className="overflow-x-auto">
+      <div className="tracker-table">
         <table className="w-full">
           <thead className="bg-white/20">
             <tr>

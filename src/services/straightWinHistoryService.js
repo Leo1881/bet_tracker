@@ -1,4 +1,4 @@
-import {teamEvidence,preferredTeamSample} from "./teamEvidenceService";
+import {fixtureCoverage, teamEvidence, preferredTeamSample} from "./teamEvidenceService";
 // Venue-specific match statistics, with all-venue fallback only when empty.
 const norm = value => String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 export function getStraightWinHistory(matches, team, country, league, venue) {
@@ -19,10 +19,12 @@ export function opponentHistorySupport(matches, team, opponent, country, league,
   const losses=rows.filter(m=>(norm(m.HOME_TEAM)===name&&m.outcome==="A")||(norm(m.AWAY_TEAM)===name&&m.outcome==="H")).length;
   const draws=rows.filter(m=>m.outcome==="D").length;
   const hits=losses+(market==="DC"?draws:0);
-  if(rows.length<3)return {score:base,note:" Independent opponent history insufficient ("+rows.length+" fixtures)."};
+  const coverage=side==="home"?fixtureCoverage(own,other.rows):fixtureCoverage(other.rows,own);
+  const evidence={coverage,total:rows.length,hits,shared:other.rows.length-rows.length,source:other.source,successRate:rows.length?100*hits/rows.length:null};
+  if(rows.length<3)return {score:base,evidence:{...evidence,weight:0},note:" Independent opponent history insufficient ("+rows.length+" fixtures)."};
   const rate=100*hits/rows.length;
   const support=75*wilson(hits,rows.length)+0.25*rate;
   // Provisional bounded weight; no independent opponent evidence means no adjustment.
   const weight=0.15*Math.min(1,rows.length/7);
-  return {score:base*(1-weight)+support*weight,note:" Opponent "+(market==="DC"?"non-win":"loss")+" history: "+hits+"/"+rows.length+" ("+other.source+"); independent evidence."};
+  return {score:base*(1-weight)+support*weight,evidence:{...evidence,weight,support},note:" Opponent "+(market==="DC"?"non-win":"loss")+" history: "+hits+"/"+rows.length+" ("+other.source+"); independent evidence."};
 }

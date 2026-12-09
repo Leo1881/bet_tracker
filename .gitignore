@@ -24,3 +24,9 @@ yarn-error.log*
 
 # Local SofaScore experiment (venv is large; keep unpushed if testing only)
 scripts/sofascore_enrich/.venv/
+
+# Backend credentials and local runtime settings
+.env
+.env.*
+!.env.example
+/secrets/

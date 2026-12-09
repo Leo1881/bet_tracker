@@ -1,10 +1,22 @@
-# PostgreSQL Database Configuration
+# Copy to .env locally. Keep all real credentials outside Git.
+APP_ORIGIN=http://127.0.0.1:3001
+APP_AUTH_USER=your-owner-login
+APP_AUTH_PASSWORD=
+HOST=127.0.0.1
+PORT=3001
+
+GOOGLE_SHEETS_SPREADSHEET_ID=
+# Set one of the next two. Prefer a restricted file or a hosting secret.
+GOOGLE_APPLICATION_CREDENTIALS=
+GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON=
+
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=bet_tracker
 DB_USER=postgres
-DB_PASSWORD=your_password_here
+DB_PASSWORD=
 DB_SSL=false
 
-# Google Sheets API Key (already in the script)
-# GOOGLE_SHEETS_API_KEY=AIzaSyC7NbH0E89eEVZOkGOBdfrwBT42P-bxHEk
+# Optional existing backend features
+GEMINI_API_KEY=
+ENABLE_SOFASCORE_ENRICH=0
