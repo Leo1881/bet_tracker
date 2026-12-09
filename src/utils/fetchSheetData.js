@@ -1,3 +1,4 @@
+import {fetchWithDeadline} from "./fetchWithDeadline";
 import {convertSheetsDataToBets, importSheetsFixtureGrid} from "./sheetsFixtureImport";
 
 const API_BASE_URL = "/api";
@@ -6,10 +7,11 @@ const BLACKLIST_URL = `${API_BASE_URL}/blacklisted-teams`;
 const TEAM_NOTES_URL = `${API_BASE_URL}/team-notes`;
 
 async function fetchSheet(tab) {
-  const response = await fetch(`${API_BASE_URL}/sheets/${encodeURIComponent(tab)}`, {cache: "no-store"});
-  if (response.status === 401) throw new Error("Sign in to access Bet Tracker.");
-  if (!response.ok) throw new Error(`Sheets request failed (HTTP ${response.status})`);
-  return response.json();
+  return fetchWithDeadline(`${API_BASE_URL}/sheets/${encodeURIComponent(tab)}`, response => {
+    if (response.status === 401) throw new Error("Sign in to access Bet Tracker.");
+    if (!response.ok) throw new Error(`Sheets request failed (HTTP ${response.status})`);
+    return response.json();
+  }, {cache: "no-store"});
 }
 
 async function fetchFixtureRows(tab) {
@@ -60,10 +62,9 @@ export const fetchSheetData = async (sheetName = "Sheet1", {fallbackToDatabase =
     if (sheetName === "Sheet1" && fallbackToDatabase) {
       try {
         console.log("Google Sheets failed, trying local server...");
-        const response = await fetch(BETS_URL);
+        const data = await fetchWithDeadline(BETS_URL, response => response.ok ? response.json() : null);
 
-        if (response.ok) {
-          const data = await response.json();
+        if (data !== null) {
           console.log("Successfully fetched bets from database:", data.length);
           return data;
         }
@@ -79,10 +80,9 @@ export const fetchSheetData = async (sheetName = "Sheet1", {fallbackToDatabase =
 export const fetchBlacklistedTeams = async () => {
   try {
     // Try local server first
-    const response = await fetch(BLACKLIST_URL);
+    const data = await fetchWithDeadline(BLACKLIST_URL, response => response.ok ? response.json() : null);
 
-    if (response.ok) {
-      const data = await response.json();
+    if (data !== null) {
       console.log(
         "Successfully fetched blacklisted teams from database:",
         data.length
@@ -117,10 +117,9 @@ export const fetchNewBets = async () => {
 export const fetchTeamNotes = async () => {
   try {
     // Try local server first
-    const response = await fetch(TEAM_NOTES_URL);
+    const data = await fetchWithDeadline(TEAM_NOTES_URL, response => response.ok ? response.json() : null);
 
-    if (response.ok) {
-      const data = await response.json();
+    if (data !== null) {
       console.log(
         "Successfully fetched team notes from database:",
         data.length
