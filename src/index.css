@@ -21,3 +21,112 @@ code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, "Courier New",
     monospace;
 }
+
+@layer components {
+  :root {
+    --tracker-background: #121212;
+    --tracker-surface: #202020;
+    --tracker-inset: #191919;
+    --tracker-raised: #2a2a2a;
+    --tracker-border: #424242;
+    --tracker-text: #f5f5f5;
+    --tracker-muted: #c4c4c4;
+    --tracker-accent: #2662a7;
+    --tracker-accent-hover: #3275bf;
+    --tracker-focus: #85bdff;
+  }
+
+  .tracker-app {
+    color-scheme: dark;
+    background: var(--tracker-background);
+    color: var(--tracker-text);
+  }
+
+  .tracker-panel, .tracker-card {
+    @apply min-w-0 rounded-xl border;
+    background: var(--tracker-surface);
+    border-color: var(--tracker-border);
+  }
+
+  .tracker-panel {
+    @apply p-4 md:p-6;
+  }
+
+  .tracker-card {
+    @apply p-4;
+  }
+
+  .tracker-heading {
+    @apply text-xl font-bold leading-tight md:text-2xl;
+    color: var(--tracker-text);
+  }
+
+  .tracker-control {
+    @apply mt-1 block w-full min-w-0 rounded-lg px-3 py-2 text-sm;
+  }
+
+  .tracker-app :is(select, textarea, input):not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"]) {
+    color: var(--tracker-text);
+    background: var(--tracker-inset);
+    border: 1px solid var(--tracker-border);
+    border-radius: 0.5rem;
+  }
+
+  .tracker-app :where(button, input, select, textarea, summary, a, [tabindex]):focus-visible {
+    outline: 2px solid var(--tracker-focus);
+    outline-offset: 2px;
+  }
+
+  .tracker-button, .tracker-primary {
+    @apply rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-50;
+    border: 1px solid var(--tracker-border);
+  }
+
+  .tracker-button {
+    background: var(--tracker-raised);
+    color: var(--tracker-text);
+  }
+
+  .tracker-button:hover:not(:disabled) {
+    border-color: var(--tracker-muted);
+  }
+
+  .tracker-primary,
+  .tracker-nav-item[aria-current="page"] {
+    background: var(--tracker-accent);
+    border-color: transparent;
+    color: white;
+  }
+
+  .tracker-primary:hover:not(:disabled),
+  .tracker-nav-item[aria-current="page"]:hover {
+    background: var(--tracker-accent-hover);
+  }
+
+  .tracker-nav-item {
+    @apply rounded-lg px-3 py-2 text-left text-sm font-semibold transition-colors;
+    color: var(--tracker-muted);
+  }
+
+  .tracker-nav-item:hover {
+    background: var(--tracker-raised);
+    color: var(--tracker-text);
+  }
+
+  .tracker-table {
+    @apply w-full min-w-0 overflow-x-auto rounded-lg border;
+    border-color: var(--tracker-border);
+  }
+
+  .tracker-app table > thead {
+    background: var(--tracker-raised);
+  }
+
+  .tracker-detail {
+    background: var(--tracker-inset);
+  }
+
+  .tracker-cell {
+    @apply whitespace-nowrap px-3 py-2 text-left;
+  }
+}

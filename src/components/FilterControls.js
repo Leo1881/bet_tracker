@@ -10,7 +10,7 @@ const selectFields = [
   ["result", "Outcome", "All outcomes"],
 ];
 
-const controlClass = "w-full min-w-0 rounded-lg border border-white/25 bg-[#202631] px-3 py-2 text-white disabled:opacity-50";
+const controlClass = "tracker-control disabled:opacity-50";
 
 export default function FilterControls({
   expanded, onToggle, filters, onChange, options, count, rangeError,
@@ -19,15 +19,15 @@ export default function FilterControls({
   const id = useId();
   const sampleValid = Number.isSafeInteger(Number(minimumSample)) && Number(minimumSample) >= 1;
   return (
-    <section aria-label="Dashboard filters" className="mb-5 rounded-xl border border-white/20 bg-white/5 p-4">
+    <section aria-label="Dashboard filters" className="tracker-card mb-5">
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" aria-expanded={expanded} aria-controls={id} onClick={onToggle}
-          className="rounded-lg bg-[#2662a7] px-3 py-2 font-semibold text-white hover:bg-[#3275bf]">
+          className="tracker-primary">
           {expanded ? "Hide filters" : "Show filters"}
         </button>
         <span className="text-sm text-gray-300">{count} active {count === 1 ? "filter" : "filters"}</span>
         {count > 0 && <button type="button" onClick={onReset}
-          className="px-2 py-2 text-sm font-semibold text-blue-200 underline underline-offset-4">
+          className="tracker-button">
           Reset filters
         </button>}
       </div>

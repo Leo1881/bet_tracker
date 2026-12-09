@@ -591,8 +591,8 @@ const RecommendationAnalysisTab = ({
   };
 
   return (
-    <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
-      <h3 className="text-lg font-bold text-white mb-4">
+    <div className="tracker-panel">
+      <h3 className="tracker-heading mb-4">
         Recommendation Analysis Dashboard
       </h3>
 
@@ -691,7 +691,7 @@ const RecommendationAnalysisTab = ({
         (comparisonResults && comparisonResults.analysis)) &&
         selectedBetslip && (
           <div className="mb-6 grid grid-cols-1 md:grid-cols-5 gap-4">
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-white">
                 {
                   (storedResults?.analysis || comparisonResults?.analysis)
@@ -700,7 +700,7 @@ const RecommendationAnalysisTab = ({
               </div>
               <div className="text-gray-300 text-sm">Total Recommendations</div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-green-400">
                 {
                   (storedResults?.analysis || comparisonResults?.analysis)
@@ -709,7 +709,7 @@ const RecommendationAnalysisTab = ({
               </div>
               <div className="text-gray-300 text-sm">✅ Correct</div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-red-400">
                 {
                   (storedResults?.analysis || comparisonResults?.analysis)
@@ -718,7 +718,7 @@ const RecommendationAnalysisTab = ({
               </div>
               <div className="text-gray-300 text-sm">❌ Wrong</div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-yellow-400">
                 {
                   (storedResults?.analysis || comparisonResults?.analysis)
@@ -727,7 +727,7 @@ const RecommendationAnalysisTab = ({
               </div>
               <div className="text-gray-300 text-sm">⏳ Pending</div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="tracker-card">
               <div className="text-2xl font-bold text-blue-400">
                 {(() => {
                   const summary = storedResults?.analysis || comparisonResults?.analysis;
@@ -746,7 +746,7 @@ const RecommendationAnalysisTab = ({
         comparisonResults.analysis &&
         comparisonResults.analysis.confidenceFailures &&
         selectedBetslip && (
-          <div className="mb-6 bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+          <div className="mb-6 tracker-card">
             <h4 className="text-lg font-semibold text-white mb-4">
               Confidence Factor Failures
             </h4>
@@ -769,11 +769,11 @@ const RecommendationAnalysisTab = ({
 
       {/* Detailed Results */}
       {filteredResults.length > 0 && selectedBetslip && (
-        <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+        <div className="tracker-card">
           <h4 className="text-lg font-semibold text-white mb-4">
             Detailed Analysis ({filteredResults.length} results)
           </h4>
-          <div className="overflow-x-auto">
+          <div className="tracker-table">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-white/20">

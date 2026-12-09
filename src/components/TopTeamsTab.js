@@ -6,7 +6,7 @@ import {
 
 const percent = value => value === null ? "—" : `${value.toFixed(1)}%`;
 const score = value => value === null ? "—" : value.toFixed(1);
-const control = "mt-1 w-full min-w-0 rounded-lg border border-white/25 bg-[#202631] px-3 py-2 text-white";
+const control = "tracker-control";
 const action = "rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold text-blue-100 hover:bg-white/10";
 const grid = "xl:grid xl:grid-cols-[3.4rem_minmax(7rem,1.3fr)_minmax(7rem,1fr)_minmax(7rem,1fr)_4.4rem_4.4rem_4.8rem_4.5rem_4.3rem_5.2rem_4.4rem_5rem] xl:items-center xl:gap-2";
 const columns = [
@@ -71,7 +71,7 @@ function RecentPerformance({stats}) {
 
 function MarketDetails({team, current, filters}) {
   return <div className="grid gap-3 py-3">
-    {team.markets.map(market => <article key={market.key} className="rounded-lg border border-white/20 bg-[#191e27] p-3">
+    {team.markets.map(market => <article key={market.key} className="rounded-lg border border-white/20 tracker-detail p-3">
       <h4 className="font-semibold text-white">
         {market.label}
         {market.key === current && <span className="ml-2 text-sm text-sky-200">Ranked market</span>}
@@ -186,8 +186,8 @@ export default function TopTeamsTab({selections, blacklist}) {
     });
   }
 
-  return <section aria-labelledby="top-teams-heading" className="rounded-xl border border-white/20 bg-white/5 p-3 text-white sm:p-5">
-    <h2 id="top-teams-heading" className="text-2xl font-bold">Top Teams</h2>
+  return <section aria-labelledby="top-teams-heading" className="tracker-panel">
+    <h2 id="top-teams-heading" className="tracker-heading">Top Teams</h2>
     <p className="text-gray-300">Historical team and market performance</p>
     <p className="mt-2 text-sm text-gray-200" role="status">
       {ranking.ranked.length} qualifying of {ranking.matching} matching teams · {rows.length} displayed · Reference date {report.referenceDate ?? "unavailable"}

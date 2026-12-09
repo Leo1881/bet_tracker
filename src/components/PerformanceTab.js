@@ -6,8 +6,8 @@ import {
 } from "../services/performanceReportService";
 
 const percent = value => value === null ? "—" : `${value.toFixed(1)}%`;
-const action = "rounded-md border border-white/25 px-2.5 py-1.5 text-sm font-semibold text-blue-100 hover:bg-white/10 disabled:opacity-40";
-const input = "mt-1 block w-full min-w-0 rounded-md border border-white/25 bg-[#202631] px-2 py-1.5 text-sm text-white";
+const action = "tracker-button";
+const input = "tracker-control";
 const cell = "whitespace-nowrap px-2 py-1.5 text-left";
 const metrics = [
   ["fixtures", "Fixtures"], ["total", "Total selections"], ["settled", "Settled"],
@@ -70,7 +70,7 @@ function Breakdown({title, rows, minimum, firstColumn}) {
 function ExpandedDetails({group, countryView, minimum, leagueLabels}) {
   const details = useMemo(() => performanceDetails(group.selections, countryView ? leagueLabels : null),
     [group.selections, countryView, leagueLabels]);
-  return <div className="grid gap-2 border-t border-white/15 bg-[#191e27] p-2 text-sm text-gray-200">
+  return <div className="grid gap-2 border-t border-white/15 tracker-detail p-2 text-sm text-gray-200">
     <p>{performanceSampleLabel(group.settled)} · {group.total} recorded selections</p>
     <dl aria-label="Selection outcomes" className="flex flex-wrap gap-x-3 gap-y-1">
       {Object.entries(outcomeLabels).map(([key, label]) => <div key={key} className="flex gap-1">
@@ -136,13 +136,13 @@ export default function PerformanceTab({history}) {
     setExpanded(new Set());
   }
 
-  return <section aria-labelledby={`${id}-heading`} className="min-w-0 rounded-xl border border-white/20 bg-white/5 p-3 text-white sm:p-4">
-    <h2 id={`${id}-heading`} className="text-xl font-bold">Performance</h2>
+  return <section aria-labelledby={`${id}-heading`} className="tracker-panel">
+    <h2 id={`${id}-heading`} className="tracker-heading">Performance</h2>
     <p className="mt-1 text-sm text-gray-300">Historical selection performance · Reference date {report.referenceDate ?? "unavailable"}</p>
     <div className="mt-3 inline-flex gap-1 rounded-md border border-white/20 p-1" role="group" aria-label="Performance view">
       {[["leagues", "Leagues"], ["countries", "Countries"]].map(([value, label]) =>
         <button type="button" key={value} aria-pressed={filters.view === value} onClick={() => change("view", value)}
-          className={`rounded px-3 py-1 text-sm ${filters.view === value ? "bg-[#2662a7] text-white" : "text-gray-200 hover:bg-white/10"}`}>{label}</button>)}
+          className={filters.view === value ? "tracker-primary" : "tracker-button"}>{label}</button>)}
     </div>
     <div className="my-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="group" aria-label="Performance filters">
       <label className="min-w-0 text-sm text-gray-200">Search country or league
@@ -200,7 +200,7 @@ export default function PerformanceTab({history}) {
         : !result.matching ? "No groups match the selected filters."
         : `No matching groups have at least ${filters.minimum} settled selections.`}
     </p> : <>
-      <div role="region" aria-label="Scrollable historical performance table" tabIndex={0} className="w-full min-w-0 overflow-x-auto rounded-md border border-white/20">
+      <div role="region" aria-label="Scrollable historical performance table" tabIndex={0} className="tracker-table">
         <table aria-label={countryView ? "Country performance" : "League performance"} className="w-full text-sm text-gray-200">
           <thead className="bg-white/10 text-white">
             <tr>

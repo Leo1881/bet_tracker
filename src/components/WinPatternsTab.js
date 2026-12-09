@@ -12,7 +12,7 @@ import { compareDatedSelections } from "../services/dashboardService";
 import { lossInterval as intervalText, lossPercent as percentText } from "./LossPatternsDetails";
 import { ScoringPager, ScoringTable, scoringAction, scoringCell } from "./ScoringTeamDetails";
 
-const control = "mt-1 block w-full min-w-0 rounded-md border border-white/25 bg-[#202631] px-2 py-1.5 text-sm text-white";
+const control = "tracker-control";
 const diagnosticLabels = [
   ["raw", "Source rows"], ["canonical", "Canonical selections"], ["duplicates", "Duplicates removed"],
   ["conflicts", "Conflicts"], ["pending", "Pending"], ["void", "Void"], ["push", "Push"], ["unknown", "Unknown"],
@@ -149,10 +149,10 @@ export default function WinPatternsTab({history, bets, onBetsRefresh}) {
     }
   }
 
-  return <section aria-labelledby={`${id}-heading`} className="min-w-0 rounded-xl border border-white/20 bg-white/5 p-3 text-white sm:p-4">
+  return <section aria-labelledby={`${id}-heading`} className="tracker-panel">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
-        <h2 id={`${id}-heading`} className="text-xl font-bold">Win Patterns</h2>
+        <h2 id={`${id}-heading`} className="tracker-heading">Win Patterns</h2>
         <p className="text-sm text-gray-300">Recorded selection outcomes · Reference date {report.referenceDate ?? "unavailable"}</p>
       </div>
       <button type="button" className={scoringAction} disabled={refresh.loading} onClick={refreshSheet}>
@@ -251,7 +251,7 @@ export default function WinPatternsTab({history, bets, onBetsRefresh}) {
         : grouped.matching ? `No groups meet the minimum of ${minimum} settled selections.`
         : "No records qualify for this report view in the filtered scope."}
     </p> : <>
-      <div className="w-full min-w-0 overflow-x-auto rounded-md border border-white/20" role="region" tabIndex={0} aria-label="Scrollable Win Patterns table">
+      <div className="tracker-table" role="region" tabIndex={0} aria-label="Scrollable Win Patterns table">
         <table aria-label="Win Patterns results" className="w-full text-sm text-gray-200">
           <thead className="bg-white/10"><tr>
             {columns.map(([key, label]) => {
@@ -281,7 +281,7 @@ export default function WinPatternsTab({history, bets, onBetsRefresh}) {
                     {open ? "Hide" : "Details"}
                   </button></td>
                 </tr>
-                {open && <tr id={detailId}><td className="border-t border-white/20 bg-[#191e27] p-2" colSpan={columns.length + 1}>
+                {open && <tr id={detailId}><td className="border-t border-white/20 tracker-detail p-2" colSpan={columns.length + 1}>
                   <SelectionDetails records={group.records} />
                 </td></tr>}
               </Fragment>;

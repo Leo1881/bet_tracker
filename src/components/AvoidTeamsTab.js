@@ -8,7 +8,7 @@ import {
 import { ActiveAvoidDetails, AvoidEvidenceDetails, AvoidListingDetails, avoidPercent } from "./AvoidTeamDetails";
 import { ScoringPager, scoringAction, scoringCell } from "./ScoringTeamDetails";
 
-const control = "mt-1 block w-full min-w-0 rounded-md border border-white/25 bg-[#202631] px-2 py-1.5 text-sm text-white";
+const control = "tracker-control";
 const activeColumns = [["name", "Team"], ["country", "Country"], ["league", "Competition"], ["source", "Source"],
   ["sample", "Legacy matches"], ["wins", "Legacy wins"], ["losses", "Legacy losses"], ["lossRate", "Legacy loss rate"]];
 const evidenceColumns = [["name", "Team"], ["country", "Country"], ["league", "Competition"], ["status", "Blacklist status"],
@@ -126,10 +126,10 @@ export default function AvoidTeamsTab({bets, history, effectiveBlacklist, manual
     }
   }
 
-  return <section className="min-w-0 rounded-xl border border-white/20 bg-white/5 p-3 text-white sm:p-4" aria-labelledby={`${id}-heading`}>
+  return <section className="tracker-panel" aria-labelledby={`${id}-heading`}>
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
-        <h2 className="text-xl font-bold" id={`${id}-heading`}>Avoid Teams</h2>
+        <h2 className="tracker-heading" id={`${id}-heading`}>Avoid Teams</h2>
         <p className="text-sm text-gray-300">Active blacklist entries and historical selection evidence</p>
       </div>
       <button type="button" className={scoringAction} disabled={refresh.loading} onClick={refreshSheet}>
@@ -145,7 +145,7 @@ export default function AvoidTeamsTab({bets, history, effectiveBlacklist, manual
     <div className="my-2 inline-flex gap-1 rounded-md border border-white/20 p-1" role="group" aria-label="Avoid Teams view">
       {[["active", "Active list"], ["evidence", "Historical evidence"]].map(([key, label]) => <button type="button"
         key={key} aria-pressed={view === key} onClick={() => change("view", key)}
-        className={`rounded px-3 py-1 text-sm ${view === key ? "bg-[#2662a7]" : "text-gray-200 hover:bg-white/10"}`}>{label}</button>)}
+        className={view === key ? "tracker-primary" : "tracker-button"}>{label}</button>)}
     </div>
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="group" aria-label="Avoid Teams filters">
       <label className="min-w-0 text-sm text-gray-200">Team search
@@ -218,7 +218,7 @@ export default function AvoidTeamsTab({bets, history, effectiveBlacklist, manual
         : !evidence.matching ? "No historical teams match the evidence filters."
         : `No matching teams have at least ${minimum} settled selections.`}
     </p> : <>
-      <div role="region" tabIndex={0} aria-label="Scrollable Avoid Teams table" className="w-full min-w-0 overflow-x-auto rounded-md border border-white/20">
+      <div role="region" tabIndex={0} aria-label="Scrollable Avoid Teams table" className="tracker-table">
         <table aria-label={activeView ? "Active blacklist" : "Historical avoid evidence"} className="w-full text-sm text-gray-200">
           <thead className="bg-white/10"><tr>
             {columns.map(([key, label]) => <th key={key} scope="col" className={scoringCell}
@@ -244,7 +244,7 @@ export default function AvoidTeamsTab({bets, history, effectiveBlacklist, manual
                     aria-label={`${open ? "Hide" : "Show"} details for ${[row.name, row.leagueLabel, row.countryLabel].filter(Boolean).join(", ")}`}>
                     {open ? "Hide" : "Details"}</button></td>
                 </tr>
-                {open && <tr id={detailId}><td colSpan={columns.length + 1} className="border-t border-white/20 bg-[#191e27] p-2">
+                {open && <tr id={detailId}><td colSpan={columns.length + 1} className="border-t border-white/20 tracker-detail p-2">
                   {activeView ? <ActiveAvoidDetails entry={row} byTeam={scope.byTeam} venue={venue} scores={scores} /> : <div className="grid gap-2">
                     {row.entries.map(key => <AvoidListingDetails key={key} entry={membership.byKey.get(key)} />)}
                     <AvoidEvidenceDetails team={row} venue={venue} scores={scores} />

@@ -2680,9 +2680,9 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#121212] via-[#1E1E1E] to-[#121212]">
+    <div className="tracker-app min-h-screen">
       {/* Header */}
-      <div className="w-full px-2 md:px-4 py-4 md:py-8">
+      <div className="mx-auto w-full max-w-screen-2xl px-3 py-4 md:px-6 md:py-8">
         <div className="text-center mb-8">
           <h1 className="text-3xl md:text-5xl font-bold text-white mb-4">
             <span className="text-2xl md:text-[44px]">⚽️</span> BET TRACKER
@@ -2702,7 +2702,7 @@ function App() {
         <TabNavigation activeTab={activeTab} setActiveTab={setActiveTab} />
 
         {/* Tab Content */}
-        <div className="px-2 md:px-0">
+        <div className="min-w-0">
           {activeTab === "data" && (
             <DataTab
               dataViewLoaded={dataViewLoaded}

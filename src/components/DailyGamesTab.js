@@ -3,8 +3,8 @@ import { TabContentSkeleton } from "./SkeletonLoader";
 
 const DailyGamesTab = ({ dailyGamesLoading, getProcessedDailyGames }) => {
   return (
-    <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
-      <h3 className="text-lg font-bold text-white mb-4">Daily Games</h3>
+    <div className="tracker-panel">
+      <h3 className="tracker-heading mb-4">Daily Games</h3>
 
       {dailyGamesLoading ? (
         <TabContentSkeleton lines={4} />

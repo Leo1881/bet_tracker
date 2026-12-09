@@ -7,9 +7,9 @@ const BlacklistTab = ({
   getSortedBlacklistData,
 }) => {
   return (
-    <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
-      <h3 className="text-lg font-bold text-white mb-4">Blacklisted Teams</h3>
-      <div className="overflow-x-auto">
+    <div className="tracker-panel">
+      <h3 className="tracker-heading mb-4">Blacklisted Teams</h3>
+      <div className="tracker-table">
         <table className="w-full">
           <thead className="bg-white/20">
             <tr>

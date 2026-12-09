@@ -5,7 +5,7 @@ import {
   outcomeLabels, summarizeDashboard, validateWinRateRange,
 } from "../services/dashboardService";
 
-const cardClass = "min-w-0 rounded-xl border border-white/20 bg-white/5 p-4";
+const cardClass = "tracker-card";
 const valueClass = "mt-1 break-words text-xl font-semibold tabular-nums text-white sm:text-2xl";
 const sectionHeading = "mb-3 text-lg font-bold text-white";
 const number = value => value.toLocaleString();
@@ -50,7 +50,7 @@ function HistoricalDashboard({history, selections, filters, onFilterChange, onRe
     ["Pending", number(stats.outcomes.pending)], ["Overall win rate", percent(stats.overall.winRate)],
   ];
 
-  return <div className="mx-auto mb-6 max-w-screen-2xl px-2 md:px-0">
+  return <div className="mb-6 min-w-0">
     <FilterControls expanded={expanded} onToggle={onToggle} filters={filters}
       onChange={onFilterChange} options={options} count={count} rangeError={rangeError}
       onReset={onReset} minimumSample={sampleInput} onMinimumSampleChange={setSampleInput}

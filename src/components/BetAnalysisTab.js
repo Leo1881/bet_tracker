@@ -20,14 +20,14 @@ const BetAnalysisTab = ({
   getTeamNotesForTeam,
 }) => {
   return (
-    <div className="bg-white/10 backdrop-blur-sm rounded-xl border border-white/20 p-6">
-      <div className="flex items-center mb-4">
-        <h3 className="text-lg font-bold text-white">Bet Analysis</h3>
-        <div className="relative ml-2 group">
+    <div className="tracker-panel">
+      <div className="relative mb-4 flex items-center">
+        <h3 className="tracker-heading">Bet Analysis</h3>
+        <div className="group ml-2">
           <button className="text-blue-400 hover:text-blue-300 text-sm bg-blue-500/20 hover:bg-blue-500/30 rounded-full w-6 h-6 flex items-center justify-center transition-colors">
             ?
           </button>
-          <div className="absolute left-0 top-8 w-96 bg-gray-900 border border-gray-700 rounded-lg p-4 text-sm text-gray-300 shadow-xl opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none group-hover:pointer-events-auto z-50">
+          <div className="tracker-card invisible absolute left-0 top-full z-50 mt-2 w-96 max-w-full text-sm text-gray-300 shadow-xl group-focus-within:visible group-hover:visible">
             <div className="mb-3">
               <strong className="text-white">Confidence Score (0-100%):</strong>
               <br />
@@ -62,26 +62,18 @@ const BetAnalysisTab = ({
       </div>
 
       {/* Fetch and Analyze Button */}
-      <div className="mb-6 flex gap-4">
+      <div className="mb-6 flex flex-wrap items-center gap-2">
         <button
           onClick={analyzeNewBets}
           disabled={isAnalyzing}
-          className={`px-6 py-3 rounded-lg font-semibold transition-colors ${
-            isAnalyzing
-              ? "bg-gray-500 text-gray-300 cursor-not-allowed"
-              : "bg-blue-500 text-white hover:bg-blue-600"
-          }`}
+          className="tracker-primary"
         >
           {isAnalyzing ? "🔄 Analyzing..." : "Fetch & Analyze New Bets"}
         </button>
         <button
           onClick={generatePDFReport}
           disabled={!analysisResults || analysisResults.length === 0}
-          className={`px-6 py-3 rounded-lg font-semibold transition-colors ${
-            !analysisResults || analysisResults.length === 0
-              ? "bg-gray-500 text-gray-300 cursor-not-allowed"
-              : "bg-green-500 text-white hover:bg-green-600"
-          }`}
+          className="tracker-button"
         >
           📄 Generate PDF Report
         </button>
@@ -92,13 +84,7 @@ const BetAnalysisTab = ({
             analysisResults.length === 0 ||
             isSavingBetslip
           }
-          className={`px-6 py-3 rounded-lg font-semibold transition-colors ${
-            !analysisResults ||
-            analysisResults.length === 0 ||
-            isSavingBetslip
-              ? "bg-gray-500 text-gray-300 cursor-not-allowed"
-              : "bg-indigo-500 text-white hover:bg-indigo-600"
-          }`}
+          className="tracker-button"
         >
           {isSavingBetslip ? "💾 Uploading..." : "💾 Upload To DB"}
         </button>
@@ -112,7 +98,7 @@ const BetAnalysisTab = ({
             📋 Analysis Results ({analysisResults.length} bets)
           </h4>
 
-          <div className="overflow-x-auto">
+          <div className="tracker-table">
             <table className="w-full">
               <thead className="bg-white/20">
                 <tr>

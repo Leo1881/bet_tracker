@@ -2,8 +2,8 @@ import { useMemo, useState } from "react";
 import { performanceSampleLabel } from "../services/performanceReportService";
 import { scoringChronology, scoringMetrics, scoringStats, scoringTrends, scoringVenues } from "../services/scoringReportService";
 
-export const scoringCell = "whitespace-nowrap px-2 py-1.5 text-left";
-export const scoringAction = "rounded-md border border-white/25 px-2.5 py-1.5 text-sm font-semibold text-blue-100 hover:bg-white/10 disabled:opacity-40";
+export const scoringCell = "tracker-cell";
+export const scoringAction = "tracker-button";
 export const formatScoring = (value, kind) => value == null ? "—" : kind === "average"
   ? value.toFixed(2) : kind === "rate" ? `${value.toFixed(1)}%` : value;
 
@@ -63,7 +63,7 @@ export default function ScoringTeamDetails({entry, venue, benchmark, allHistory,
     ["BTTS Yes", stats.bttsYes], ["BTTS No", stats.bttsNo],
     ["Clean sheets", stats.cleanSheets], ["Failed to score", stats.failedToScore],
   ];
-  return <div className="grid gap-2 border-t border-white/20 bg-[#191e27] p-2 text-sm text-gray-200">
+  return <div className="grid gap-2 border-t border-white/20 tracker-detail p-2 text-sm text-gray-200">
     <p className="font-semibold text-white">{scoringVenues[venue]} · {stats.sample} recorded fixtures · {performanceSampleLabel(stats.sample)}</p>
     <ScoringTable title="Venue breakdown in selected period" headers={["Venue", "Fixtures", "Sample size", ...goalsHeaders]}
       rows={split.map(([key, label, record]) => ({key, values: [label, record.sample, performanceSampleLabel(record.sample), ...periodValues(record)]}))} />

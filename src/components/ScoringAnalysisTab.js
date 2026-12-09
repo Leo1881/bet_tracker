@@ -5,7 +5,7 @@ import {
 } from "../services/scoringReportService";
 import ScoringTeamDetails, { formatScoring, ScoringPager, ScoringTable, scoringAction, scoringCell } from "./ScoringTeamDetails";
 
-const input = "mt-1 block w-full min-w-0 rounded-md border border-white/25 bg-[#202631] px-2 py-1.5 text-sm text-white";
+const input = "tracker-control";
 const columns = [["team", "Team"], ["competition", "Country and league"], ["sample", "Fixtures"], ...scoringMetrics.slice(0, 7)];
 const rankMetrics = scoringMetrics.filter(([key]) => ["scored", "total", "over1.5", "over2.5", "over3.5", "btts"].includes(key));
 const sortOptions = [...columns, ...scoringMetrics.slice(7), ["rank", "League rank"], ["wilson", "Over Wilson (selected line)"],
@@ -125,13 +125,13 @@ export default function ScoringAnalysisTab({bets, isTeamBlacklisted = noBlacklis
     });
   }
 
-  return <section aria-labelledby={`${id}-heading`} className="min-w-0 rounded-xl border border-white/20 bg-white/5 p-3 text-white sm:p-4">
-    <h2 id={`${id}-heading`} className="text-xl font-bold">Scoring Analysis</h2>
+  return <section aria-labelledby={`${id}-heading`} className="tracker-panel">
+    <h2 id={`${id}-heading`} className="tracker-heading">Scoring Analysis</h2>
     <p className="mt-1 text-sm text-gray-300">Recorded fixture scoring · Reference date {report.referenceDate ?? "unavailable"}</p>
     <div role="group" aria-label="Venue" className="mt-2 inline-flex gap-1 rounded-md border border-white/20 p-1">
       {Object.entries(scoringVenues).map(([key, label]) =>
         <button type="button" key={key} onClick={() => change("venue", key)} aria-pressed={venue === key}
-          className={`rounded px-3 py-1 text-sm ${venue === key ? "bg-[#2662a7] text-white" : "text-gray-200 hover:bg-white/10"}`}>{label}</button>)}
+          className={venue === key ? "tracker-primary" : "tracker-button"}>{label}</button>)}
     </div>
     <div role="group" aria-label="Scoring filters" className="my-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
       <label className="min-w-0 text-sm text-gray-200">Team search
@@ -197,7 +197,7 @@ export default function ScoringAnalysisTab({bets, isTeamBlacklisted = noBlacklis
         : !view.matching ? "No teams match the search, geography and date filters."
         : "No matching teams meet the venue sample and scoring filters."}
     </p> : <>
-      <div className="w-full min-w-0 overflow-x-auto rounded-md border border-white/20" tabIndex={0} role="region" aria-label="Scrollable scoring table">
+      <div className="tracker-table" tabIndex={0} role="region" aria-label="Scrollable scoring table">
         <table aria-label="Team scoring report" className="w-full text-sm text-gray-200">
           <thead className="bg-white/10"><tr>
             {columns.map(([key, label]) => <th key={key} scope="col" className={scoringCell}

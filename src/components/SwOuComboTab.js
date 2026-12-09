@@ -5,8 +5,8 @@ import {
   comboVenues, jointOutcomeLabels, prepareComboReport, rankCombos,
 } from "../services/swOuComboService";
 
-const control = "mt-1 block w-full min-w-0 rounded-lg border border-white/25 bg-[#202631] px-3 py-2 text-white disabled:opacity-50";
-const buttonClass = "rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold text-blue-100 hover:bg-white/10 disabled:opacity-50";
+const control = "tracker-control disabled:opacity-50";
+const buttonClass = "tracker-button";
 const pct = value => value === null ? "—" : `${value.toFixed(1)}%`;
 const score = value => value === null ? "—" : value.toFixed(1);
 const grid = "xl:grid xl:grid-cols-[3rem_minmax(8rem,1fr)_minmax(11rem,1.25fr)_minmax(11rem,1.25fr)_minmax(11rem,1.25fr)_6rem] xl:items-start";
@@ -63,7 +63,7 @@ function PairDetails({pair, filters, referenceDate, best}) {
     const evidence = venue === filters.venue ? pair.evidence : comboPairEvidence(pair.primary, pair.goals, venue, referenceDate);
     return {venue, label, evidence};
   }), [pair, filters.venue, referenceDate]);
-  return <article className="rounded-lg border border-white/20 bg-[#191e27] p-3">
+  return <article className="rounded-lg border border-white/20 tracker-detail p-3">
     <h4 className="font-semibold text-white">{pair.primary.label} + {pair.goals.label}
       {best && <span className="ml-2 text-sm text-sky-200">Ranked pair</span>}
     </h4>
@@ -178,10 +178,10 @@ export default function SwOuComboTab({history = emptyHistory, onBetsRefresh, isT
     }
   }
 
-  return <section aria-labelledby="combo-heading" className="rounded-xl border border-white/20 bg-white/5 p-3 text-white sm:p-5">
+  return <section aria-labelledby="combo-heading" className="tracker-panel">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 id="combo-heading" className="text-2xl font-bold">Combo Analysis</h2>
+        <h2 id="combo-heading" className="tracker-heading">Combo Analysis</h2>
         <p className="text-sm text-gray-300">Historical market pairs and recorded joint outcomes</p>
       </div>
       <button type="button" className={buttonClass} disabled={refresh.loading} onClick={refreshSheet}>
