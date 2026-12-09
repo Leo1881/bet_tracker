@@ -205,6 +205,7 @@ const RecommendationsTab = ({
   recommendationSortPreference = "confidence",
   setRecommendationSortPreference,
   deduplicatedBets = [],
+  analysisTools,
 }) => {
   const [calibrationByTier, setCalibrationByTier] = useState(null);
   const [calibrationLoading, setCalibrationLoading] = useState(false);
@@ -996,10 +997,6 @@ const RecommendationsTab = ({
           Odds follow market-specific rules. Odds-implied support reflects market prices and is uncalibrated. Missing
           recommended-market odds are shown as Not captured.
         </p>
-        <p className="mt-2">
-          Run &quot;Fetch &amp; Analyze New Bets&quot; in the Bet Analysis tab to generate
-          recommendations.
-        </p>
         {setRecommendationSortPreference && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <label className="text-gray-400 text-sm">Which 50 games:</label>
@@ -1016,6 +1013,8 @@ const RecommendationsTab = ({
           </div>
         )}
       </div>
+
+      {analysisTools}
 
       {/* Sub-tabs: Recommendations | List | Scoring */}
       <div className="mb-6 flex flex-wrap gap-2 border-b border-white/20 pb-2">
@@ -1169,7 +1168,7 @@ const RecommendationsTab = ({
             </div>
           ) : (
             <div className="text-center py-8 bg-white/5 rounded-lg border border-white/10">
-              <p className="text-gray-400">No recommendations yet. Run &quot;Fetch &amp; Analyze New Bets&quot; in the Bet Analysis tab first.</p>
+              <p className="text-gray-400">No recommendations yet. Run &quot;Fetch &amp; Analyze New Bets&quot;.</p>
             </div>
           )}
         </div>
@@ -1265,7 +1264,7 @@ const RecommendationsTab = ({
             </div>
           ) : (
             <div className="text-center py-8 bg-white/5 rounded-lg border border-white/10">
-              <p className="text-gray-400">No recommendations yet. Run &quot;Fetch &amp; Analyze New Bets&quot; in the Bet Analysis tab first.</p>
+              <p className="text-gray-400">No recommendations yet. Run &quot;Fetch &amp; Analyze New Bets&quot;.</p>
             </div>
           )}
         </div>
@@ -1422,7 +1421,7 @@ const RecommendationsTab = ({
           ) : (
             <div className="text-center py-8 bg-white/5 rounded-lg border border-white/10">
               <p className="text-gray-400">
-                No recommendations yet. Run &quot;Fetch &amp; Analyze New Bets&quot; in the Bet Analysis tab first.
+                No recommendations yet. Run &quot;Fetch &amp; Analyze New Bets&quot;.
               </p>
             </div>
           )}
@@ -1642,7 +1641,7 @@ const RecommendationsTab = ({
           ) : (
             <div className="text-center py-8 bg-white/5 rounded-lg border border-white/10">
               <p className="text-gray-400">
-                No recommendations yet. Run &quot;Fetch &amp; Analyze New Bets&quot; in the Bet Analysis tab, then &quot;Analyze Scoring Patterns&quot; in Scoring Analysis.
+                No recommendations yet. Run &quot;Fetch &amp; Analyze New Bets&quot;, then &quot;Analyze Scoring Patterns&quot; in Scoring Analysis.
               </p>
             </div>
           )}
@@ -1994,7 +1993,7 @@ const RecommendationsTab = ({
             No Recommendations Yet
           </h4>
           <p className="text-gray-300">
-            Run "Fetch & Analyze New Bets" in the Bet Analysis tab to generate
+            Run "Fetch & Analyze New Bets" to generate
             betting recommendations.
           </p>
         </div>

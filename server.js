@@ -1,5 +1,6 @@
+const {accuracyFilters, buildPredictionAccuracy} = require("./backend/predictionAccuracy.cjs");
 const {evaluateRecommendation} = require("./backend/recommendationSettlement.cjs");
-const {originalPrediction, fixtureJoin, settledProspective, projectFixture} = require("./backend/fixturePersistence.cjs");
+const {originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture} = require("./backend/fixturePersistence.cjs");
 const express = require("express");
 const { Pool } = require("pg");
 const path = require("path");
@@ -906,105 +907,17 @@ function classifyRecommendationMarket(rec) {
 
 // Tier accuracy / scoreboard: evaluate system picks (P/S/T + Best Bet + AI) vs match outcome
 app.get("/api/betslip-recommendations/tier-accuracy", async (req, res) => {
+  const filters = accuracyFilters(req.query);
+  if (!filters) return res.status(400).json({error: "Invalid date range, market, or page."});
   try {
-    const result = await pool.query(settledProspective);
-    const normalize = value => String(value ?? "").trim().toLowerCase();
-    const byGame = new Map();
-    for (const r of result.rows.map(projectFixture)) {
-      const k = r.fixture_id;
-      const prev = byGame.get(k);
-      if (!prev) {
-        byGame.set(k, r);
-        continue;
-      }
-      const richer =
-        (r.best_bet_recommendation && !prev.best_bet_recommendation) ||
-        (r.ai_pick && !prev.ai_pick) ||
-        (r.ai_skip && !prev.ai_skip);
-      if (richer) byGame.set(k, { ...prev, ...r });
-    }
-    const games = [...byGame.values()];
-
-    const emptyMarket = () => ({
-      correct: 0,
-      total: 0,
-      byMarket: {
-        "Straight Win": { correct: 0, total: 0 },
-        "Double Chance": { correct: 0, total: 0 },
-        "Double Chance 12": { correct: 0, total: 0 },
-        "Over/Under": { correct: 0, total: 0 },
-      },
-    });
-    const tiers = {
-      primary: emptyMarket(),
-      secondary: emptyMarket(),
-      tertiary: emptyMarket(),
-      bestBet: emptyMarket(),
-      ai: emptyMarket(),
-    };
-
-    const bump = (tier, rec, isCorrect) => {
-      if (isCorrect === null) return;
-      tier.total += 1;
-      if (isCorrect) tier.correct += 1;
-      const market = classifyRecommendationMarket(rec);
-      if (market && tier.byMarket[market]) {
-        tier.byMarket[market].total += 1;
-        if (isCorrect) tier.byMarket[market].correct += 1;
-      }
-    };
-
-    const gamesWithoutScores = [];
-    for (const row of games) {
-      const hs = row.actual_home_score != null ? Number(row.actual_home_score) : null;
-      const as = row.actual_away_score != null ? Number(row.actual_away_score) : null;
-      const canEvaluate = (hs != null && as != null) || (row.actual_result && String(row.actual_result).trim() !== "");
-      if (!canEvaluate) {
-        gamesWithoutScores.push(`${row.home_team} vs ${row.away_team}`);
-        continue;
-      }
-      const primary = row.primary_recommendation ?? row.recommendation;
-      const pCorrect = evaluateRecommendation(primary, row.home_team, row.away_team, hs, as, row.actual_result);
-      const sCorrect = evaluateRecommendation(row.secondary_recommendation, row.home_team, row.away_team, hs, as, row.actual_result);
-      const tCorrect = evaluateRecommendation(row.tertiary_recommendation, row.home_team, row.away_team, hs, as, row.actual_result);
-      const bbCorrect = evaluateRecommendation(row.best_bet_recommendation, row.home_team, row.away_team, hs, as, row.actual_result);
-      const aiPickRaw = row.ai_skip || normalize(row.ai_pick) === "skip" ? null : row.ai_pick;
-      const aiCorrect = evaluateRecommendation(aiPickRaw, row.home_team, row.away_team, hs, as, row.actual_result);
-
-      bump(tiers.primary, primary, pCorrect);
-      bump(tiers.secondary, row.secondary_recommendation, sCorrect);
-      bump(tiers.tertiary, row.tertiary_recommendation, tCorrect);
-      bump(tiers.bestBet, row.best_bet_recommendation, bbCorrect);
-      bump(tiers.ai, aiPickRaw, aiCorrect);
-    }
-
-    const acc = (t) => (t.total > 0 ? (t.correct / t.total) * 100 : 0);
-    const packLeaf = (t) => ({
-      correct: t.correct,
-      total: t.total,
-      accuracy: acc(t),
-    });
-    const pack = (t) => ({
-      ...packLeaf(t),
-      byMarket: Object.fromEntries(
-        Object.entries(t.byMarket || {})
-          .filter(([, v]) => v.total > 0)
-          .map(([k, v]) => [k, packLeaf(v)])
-      ),
-    });
-    const totalBets = tiers.primary.total + tiers.secondary.total + tiers.tertiary.total;
-    res.json({
-      primary: pack(tiers.primary),
-      secondary: pack(tiers.secondary),
-      tertiary: pack(tiers.tertiary),
-      bestBet: pack(tiers.bestBet),
-      ai: pack(tiers.ai),
-      totalBets,
-      gamesWithoutScores: gamesWithoutScores.length > 0 ? gamesWithoutScores : undefined,
-    });
+    const {rows} = await pool.query(`${prospectiveFixtures}
+      AND ($1::date IS NULL OR f.fixture_date >= $1)
+      AND ($2::date IS NULL OR f.fixture_date <= $2)
+      ORDER BY r.id`, [filters.from || null, filters.to || null]);
+    res.json(buildPredictionAccuracy(rows, filters));
   } catch (error) {
     console.error("Error fetching tier accuracy:", error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({error: "Failed to load prediction accuracy."});
   }
 });
 

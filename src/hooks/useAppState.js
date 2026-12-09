@@ -1,3 +1,4 @@
+import {fetchWithDeadline} from "../utils/fetchWithDeadline";
 import { useState, useEffect, useCallback } from "react";
 import {
   fetchSheetData,
@@ -85,22 +86,16 @@ export const useAppState = () => {
     try {
       setError(null);
       setLoading(true);
-      const [data, blacklist, notes] = await Promise.all([
+      const [data, blacklist, notes, attachedPredictionsData] = await Promise.all([
         fetchSheetData(),
         fetchBlacklistedTeams(),
         fetchTeamNotes(),
-      ]);
-
-      let attachedPredictionsData = [];
-      try {
-        const response = await fetch("/api/attached-predictions", {cache: "no-store"});
-        if (response.ok) {
+        fetchWithDeadline("/api/attached-predictions", async response => {
+          if (!response.ok) return [];
           const predictions = await response.json();
-          if (Array.isArray(predictions)) attachedPredictionsData = predictions;
-        }
-      } catch {
-        console.log("Attached predictions are unavailable.");
-      }
+          return Array.isArray(predictions) ? predictions : [];
+        }, {cache: "no-store", timeout: 10000}).catch(() => []),
+      ]);
 
       setBets(data);
       setFilteredBets(data);

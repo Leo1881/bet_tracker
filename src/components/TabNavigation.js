@@ -1,9 +1,7 @@
 import React, { useId, useState } from "react";
 
 const tabs = [
-  { id: "betAnalysis", label: "Bet Analysis", icon: "📊" },
   { id: "recommendations", label: "Bet Recommendations", icon: "🎯" },
-  { id: "teamUpload", label: "Team Upload", icon: "📤" },
   { id: "quickLookup", label: "Quick Lookup", icon: "🔎" },
   { id: "query", label: "Query", icon: "🔍" },
   { id: "betSlips", label: "Bet Slips", icon: "📝" },
@@ -22,6 +20,7 @@ const tabs = [
 const activeTabIds = new Set([...tabs.map(tab => tab.id), "dailyGames", "teamNotes"]);
 
 export function resolveActiveTab(tab) {
+  if (tab === "betAnalysis") return "recommendations";
   return activeTabIds.has(tab) ? tab : "data";
 }
 
@@ -72,14 +71,14 @@ const TabNavigation = ({ activeTab, setActiveTab }) => {
       </div>
 
       {/* Desktop Navigation */}
-      <div className="hidden w-full flex-wrap gap-1 md:flex">
+      <div className="hidden w-full auto-rows-fr grid-cols-4 gap-2 md:grid lg:grid-cols-8">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
             type="button"
             aria-current={activeTab === tab.id ? "page" : undefined}
-            className="tracker-nav-item"
+            className="tracker-nav-item flex min-h-12 min-w-0 items-center justify-center !px-1.5 !text-center !text-xs !leading-tight [overflow-wrap:anywhere] xl:!text-sm"
           >
             {tab.label}
           </button>

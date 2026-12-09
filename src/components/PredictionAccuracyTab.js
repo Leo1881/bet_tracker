@@ -1,261 +1,146 @@
-import React, { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { TabContentSkeleton } from "./SkeletonLoader";
 import ErrorDisplay from "./ErrorDisplay";
+import { ScoringPager, ScoringTable } from "./ScoringTeamDetails";
 
-const MARKET_SHORT = {
-  "Straight Win": "SW",
-  "Double Chance": "DC",
-  "Double Chance 12": "DC12",
-  "Over/Under": "O/U",
+const labels = {primary: "Primary", secondary: "Secondary", tertiary: "Tertiary", bestBet: "Best Bet", ai: "AI pick"};
+const outcomeLabels = {
+  correct: "Correct", incorrect: "Incorrect", push: "Push", pending: "Awaiting final score", unscorable: "Could not score",
 };
+const emptyFilters = {from: "", to: "", market: ""};
+const rate = value => value == null ? "—" : `${value.toFixed(1)}%`;
+const fraction = (correct, total) => total ? `${rate(100 * correct / total)} (${correct}/${total})` : "—";
 
-const MARKET_ORDER = [
-  "Straight Win",
-  "Double Chance",
-  "Double Chance 12",
-  "Over/Under",
-];
-
-const TierCard = ({
-  label,
-  emoji,
-  desc,
-  correct = 0,
-  total = 0,
-  accuracy = 0,
-  byMarket,
-  highlight,
-}) => {
-  const marketRows = MARKET_ORDER.map((name) => {
-    const m = byMarket?.[name];
-    if (!m || !m.total) return null;
-    return {
-      name,
-      short: MARKET_SHORT[name] || name,
-      correct: m.correct,
-      total: m.total,
-      accuracy: m.accuracy,
-    };
-  }).filter(Boolean);
-
-  return (
-    <div
-      className={`rounded-lg p-4 border ${
-        highlight
-          ? "bg-emerald-500/15 border-emerald-400/40"
-          : "bg-white/10 border-white/20"
-      }`}
-    >
-      <div className="flex items-center gap-2 mb-2">
-        <span className="text-2xl">{emoji}</span>
-        <h4 className="text-lg font-semibold text-white">{label}</h4>
-      </div>
-      <p className="text-gray-400 text-xs mb-3">{desc}</p>
-      <div className="text-3xl font-bold text-green-400">
-        {total > 0 ? accuracy.toFixed(1) : "—"}%
-      </div>
-      <div className="text-gray-300 text-sm mt-1">
-        {correct} correct / {total} bets
-      </div>
-      {marketRows.length > 0 && (
-        <div className="mt-3 pt-3 border-t border-white/10 space-y-1.5">
-          {marketRows.map((row) => (
-            <div
-              key={row.name}
-              className="flex items-center justify-between gap-2 text-xs"
-            >
-              <span className="text-gray-400 w-10 shrink-0">{row.short}</span>
-              <span className="text-gray-300 tabular-nums">
-                {row.correct}/{row.total}
-              </span>
-              <span className="text-green-300/90 font-medium tabular-nums w-14 text-right">
-                {row.accuracy.toFixed(0)}%
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
-const PredictionAccuracyTab = () => {
-  const [tierAccuracy, setTierAccuracy] = useState(null);
+export default function PredictionAccuracyTab() {
+  const [draft, setDraft] = useState(emptyFilters);
+  const [request, setRequest] = useState({...emptyFilters, page: 1});
+  const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  const fetchTierAccuracy = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const res = await fetch("/api/betslip-recommendations/tier-accuracy");
-      if (!res.ok) throw new Error("Failed to fetch tier accuracy");
-      const data = await res.json();
-      setTierAccuracy(data);
-    } catch (err) {
-      console.error("Error fetching tier accuracy:", err);
-      setError("Failed to load system tier accuracy");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const invalidRange = draft.from && draft.to && draft.from > draft.to;
 
   useEffect(() => {
-    fetchTierAccuracy();
-  }, []);
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    const params = new URLSearchParams(request);
+    async function load() {
+      try {
+        const response = await fetch(`/api/betslip-recommendations/tier-accuracy?${params}`, {signal: controller.signal});
+        if (!response.ok) throw new Error("Failed to load prediction accuracy.");
+        const next = await response.json();
+        if (!controller.signal.aborted) setReport(next);
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err.message);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    load();
+    return () => controller.abort();
+  }, [request, revision]);
 
-  if (loading) {
-    return (
-      <div className="tracker-panel">
-        <h3 className="tracker-heading mb-4">
-          Accuracy Scoreboard
-        </h3>
-        <TabContentSkeleton lines={3} />
-      </div>
-    );
+  function applyFilters(event) {
+    event.preventDefault();
+    if (!invalidRange) setRequest({...draft, page: 1});
   }
 
-  if (error) {
-    return (
-      <div className="tracker-panel">
-        <h3 className="text-lg font-bold text-white mb-4">
-          Accuracy Scoreboard
-        </h3>
-        <ErrorDisplay
-          message={error}
-          onRetry={fetchTierAccuracy}
-          title="Failed to load accuracy data"
-          variant="inline"
-        />
-      </div>
-    );
+  function resetFilters() {
+    setDraft(emptyFilters);
+    setRequest({...emptyFilters, page: 1});
   }
 
-  const {
-    primary,
-    secondary,
-    tertiary,
-    bestBet,
-    ai,
-    totalBets,
-  } = tierAccuracy || {};
-
-  const systemTiers = [
-    {
-      label: "Primary",
-      emoji: "🥇",
-      desc: "System top tier (saved on every betslip)",
-      ...primary,
-    },
-    {
-      label: "Secondary",
-      emoji: "🥈",
-      desc: "System's second choice",
-      ...secondary,
-    },
-    {
-      label: "Tertiary",
-      emoji: "🥉",
-      desc: "System's third choice",
-      ...tertiary,
-    },
-  ];
-
-  const heroTiers = [
-    {
-      label: "Best Bet",
-      emoji: "⭐",
-      desc: "Hero pick after ranking + loss rules (new saves only)",
-      highlight: true,
-      ...bestBet,
-    },
-    {
-      label: "AI pick",
-      emoji: "🤖",
-      desc: "Gemini second opinion when you ran AI after saving",
-      highlight: true,
-      ...ai,
-    },
-  ];
-
-  const hasAny =
-    (totalBets || 0) > 0 ||
-    (bestBet?.total || 0) > 0 ||
-    (ai?.total || 0) > 0;
-
-  return (
-    <div className="tracker-panel">
-      <h3 className="text-lg font-bold text-white mb-4">Accuracy Scoreboard</h3>
-      <div className="text-gray-300 mb-6 space-y-2">
-        <p>
-          Compares each pick type against the actual match outcome (scores from
-          Sheet1 after Compare). Use this to see whether Best Bet or AI beats
-          Primary over time.
-        </p>
-        <p className="text-amber-200/80 text-sm">
-          Best Bet and AI columns only fill for games saved after this update
-          (and AI only after you fetch an AI opinion). Older rows still score
-          Primary / Secondary / Tertiary. When a market has 20+ settled picks,
-          that hit rate also gently nudges ranking for new recommendations
-          (league first, then country, then overall). Each card also breaks
-          down SW / DC / DC12 / O-U.
-        </p>
+  const refresh = () => setRevision(value => value + 1);
+  return <section className="tracker-panel space-y-5" aria-labelledby="prediction-accuracy-heading">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h3 id="prediction-accuracy-heading" className="tracker-heading">Prediction Accuracy</h3>
+        <p className="mt-1 text-sm text-gray-300">Original recommendations saved for live fixtures, scored against the recorded final score.</p>
       </div>
-
-      {!hasAny ? (
-        <div className="text-center py-8">
-          <div className="text-4xl mb-4">📊</div>
-          <h4 className="text-lg font-semibold text-white mb-2">No Data Yet</h4>
-          <p className="text-gray-300 mb-4">
-            Upload betslips from Bet Analysis, save recommendations, run Compare
-            from Recommendation Analysis when results land, then refresh here.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-8">
-          {tierAccuracy?.gamesWithoutScores?.length > 0 && (
-            <div className="p-3 bg-amber-500/10 rounded-lg text-amber-200 text-sm">
-              {tierAccuracy.gamesWithoutScores.length} game(s) skipped (no
-              HOME_SCORE/AWAY_SCORE):{" "}
-              {tierAccuracy.gamesWithoutScores.join(", ")}
-            </div>
-          )}
-
-          <div>
-            <h4 className="text-sm font-semibold text-white/90 mb-3 uppercase tracking-wide">
-              System tiers
-            </h4>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {systemTiers.map((tier) => (
-                <TierCard key={tier.label} {...tier} />
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <h4 className="text-sm font-semibold text-white/90 mb-3 uppercase tracking-wide">
-              Best Bet & AI
-            </h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {heroTiers.map((tier) => (
-                <TierCard key={tier.label} {...tier} />
-              ))}
-            </div>
-          </div>
-
-          <div className="flex justify-between items-center text-sm text-gray-400">
-            <span>Primary/Secondary/Tertiary bets tracked: {totalBets}</span>
-            <button
-              onClick={fetchTierAccuracy}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors text-sm"
-            >
-              🔄 Refresh
-            </button>
-          </div>
-        </div>
-      )}
+      <button type="button" className="tracker-button" onClick={refresh} disabled={loading}>Refresh</button>
     </div>
-  );
-};
 
-export default PredictionAccuracyTab;
+    <form onSubmit={applyFilters} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.4fr_auto] xl:items-end">
+      <label className="min-w-0 text-sm">Fixture date from
+        <input type="date" className="tracker-control" value={draft.from}
+          onChange={event => setDraft({...draft, from: event.target.value})} />
+      </label>
+      <label className="min-w-0 text-sm">Fixture date to
+        <input type="date" className="tracker-control" value={draft.to}
+          onChange={event => setDraft({...draft, to: event.target.value})} />
+      </label>
+      <label className="min-w-0 text-sm">Primary market
+        <select className="tracker-control" value={draft.market}
+          onChange={event => setDraft({...draft, market: event.target.value})}>
+          <option value="">All markets</option>
+          {report?.markets.map(market => <option key={market}>{market}</option>)}
+        </select>
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className="tracker-primary" disabled={Boolean(invalidRange) || loading}>Apply filters</button>
+        <button type="button" className="tracker-button" onClick={resetFilters}>Reset</button>
+      </div>
+    </form>
+    {invalidRange && <p role="alert" className="text-sm text-amber-200">End date must be on or after the start date.</p>}
+
+    {loading ? <TabContentSkeleton lines={3} /> :
+      error ? <ErrorDisplay message={error} onRetry={refresh} title="Failed to load accuracy data" variant="inline" /> :
+      report && <AccuracyReport report={report} onPage={page => setRequest(previous => ({...previous, page}))} />}
+  </section>;
+}
+
+function AccuracyReport({report, onPage}) {
+  const primary = report.primary;
+  const marketRows = report.markets.filter(market => primary.byMarket[market]).map(market => {
+    const stats = primary.byMarket[market];
+    return {key: market, values: [market, stats.correct, stats.incorrect, stats.total, rate(stats.accuracy)]};
+  });
+  return <div className="space-y-5">
+    <section className="tracker-card">
+      <h4 className="font-semibold">Primary recommendation accuracy</h4>
+      <p className="my-1 text-4xl font-bold tabular-nums text-white">{rate(primary.accuracy)}</p>
+      <p className="text-sm text-gray-200">{primary.correct} correct out of {primary.total} settled picks</p>
+      {!primary.total && <p className="mt-2 text-sm text-gray-300">No Primary picks could be settled in this view.</p>}
+      <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-300">
+        {["push", "pending", "unscorable"].map(key => <div key={key} className="flex gap-1">
+          <dt>{outcomeLabels[key]}</dt><dd className="font-semibold tabular-nums">{primary[key]}</dd>
+        </div>)}
+      </dl>
+      <p className="mt-2 text-xs text-gray-400">Pushes, picks awaiting a final score, and picks that could not be scored are excluded from accuracy.</p>
+    </section>
+
+    {!!marketRows.length && <ScoringTable title="Primary accuracy by market"
+      headers={["Market", "Correct", "Incorrect", "Settled", "Accuracy"]} rows={marketRows} />}
+
+    <ScoringTable title="Accuracy by pick type" headers={["Pick type", "Correct", "Evaluated picks", "Accuracy", "Push", "Awaiting score", "Could not score"]}
+      rows={Object.entries(labels).map(([key, label]) => {
+        const stats = report[key];
+        return {key, values: [label, stats.correct, stats.total, rate(stats.accuracy), stats.push, stats.pending, stats.unscorable]};
+      })} />
+
+    <section className="space-y-2">
+      <p className="text-sm text-gray-300">Each comparison uses fixtures where both picks could be scored. Saved AI opinions have no separate capture timestamp.</p>
+      <ScoringTable title="Same-fixture comparisons with Primary"
+        headers={["Alternative", "Shared fixtures", "Primary on shared fixtures", "Alternative on shared fixtures", "Only alternative correct", "Only Primary correct", "Both incorrect"]}
+        rows={Object.entries(report.pairs).map(([key, pair]) => ({key, values: [
+          labels[key], pair.total, fraction(pair.primaryCorrect, pair.total), fraction(pair.alternativeCorrect, pair.total),
+          pair.alternativeOnly, pair.primaryOnly,
+          pair.total - pair.primaryCorrect - pair.alternativeOnly,
+        ]}))} />
+    </section>
+
+    {report.fixtureCount > 0 ? <section className="min-w-0 space-y-2">
+      <ScoringTable title={`Saved picks · ${report.fixtureCount} ${report.fixtureCount === 1 ? "fixture" : "fixtures"}`}
+        headers={["Fixture date", "Fixture", "Final score", ...Object.values(labels)]}
+        rows={report.fixtures.map(fixture => ({key: fixture.id, values: [
+          fixture.date, `${fixture.home} vs ${fixture.away}`, fixture.score?.join("–") ?? "—",
+          ...Object.keys(labels).map(key => {
+            const pick = fixture.picks[key];
+            return pick ? <>{pick.label}<span className="block text-xs text-gray-400">{outcomeLabels[pick.outcome]}</span></> : "—";
+          }),
+        ]}))} />
+      {report.pages > 1 && <ScoringPager page={report.page} pages={report.pages} onChange={onPage} label="Saved picks pagination" />}
+    </section> : <p className="text-sm text-gray-300">No saved recommendations match these filters.</p>}
+  </div>;
+}

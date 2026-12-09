@@ -203,7 +203,7 @@ export default function TopTeamsTab({selections, blacklist}) {
         <p>Wilson uses the standard 95% lower bound. Selections from one fixture can be correlated, so the bound and composite are descriptive ranking measures. Composite rank uses Wilson, raw win rate, settled sample and stable identity to break ties.</p>
         <p>Straight wins count for the selected team. 1X counts for the home team and X2 for the away team. These codes refer to fixture positions. Double Chance 12 and goals selections count once for each participant, at their actual fixture venue. Draw-only and ambiguous picks are excluded.</p>
         <p>Only recorded wins and losses contribute to performance. Unresolved fixture dates are excluded from activity and recent windows. The fixture count requires a verified fixture identity. Same-day order is unverified and uses the dashboard’s deterministic fixture, selection and outcome tie-break.</p>
-        <p>Sample and activity requirements apply to each specific market and venue. Historical blacklist visibility applies to this report. Analytics and Bet Analysis keep their legacy Top 40 indicators.</p>
+        <p>Sample and activity requirements apply to each specific market and venue. Historical blacklist visibility applies to this report. Proposed pick analysis in Bet Recommendations uses the legacy ranking indicators.</p>
       </div>
     </details>
 

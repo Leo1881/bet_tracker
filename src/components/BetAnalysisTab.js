@@ -20,11 +20,11 @@ const BetAnalysisTab = ({
   getTeamNotesForTeam,
 }) => {
   return (
-    <div className="tracker-panel">
+    <section aria-label="Betslip analysis and upload" className="mb-6">
       <div className="relative mb-4 flex items-center">
-        <h3 className="tracker-heading">Bet Analysis</h3>
+        <h4 className="font-semibold text-white">Betslip actions</h4>
         <div className="group ml-2">
-          <button className="text-blue-400 hover:text-blue-300 text-sm bg-blue-500/20 hover:bg-blue-500/30 rounded-full w-6 h-6 flex items-center justify-center transition-colors">
+          <button type="button" aria-label="About bet analysis scores" className="text-blue-400 hover:text-blue-300 text-sm bg-blue-500/20 hover:bg-blue-500/30 rounded-full w-6 h-6 flex items-center justify-center transition-colors">
             ?
           </button>
           <div className="tracker-card invisible absolute left-0 top-full z-50 mt-2 w-96 max-w-full text-sm text-gray-300 shadow-xl group-focus-within:visible group-hover:visible">
@@ -65,7 +65,7 @@ const BetAnalysisTab = ({
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <button
           onClick={analyzeNewBets}
-          disabled={isAnalyzing}
+          disabled={isAnalyzing || isSavingBetslip}
           className="tracker-primary"
         >
           {isAnalyzing ? "🔄 Analyzing..." : "Fetch & Analyze New Bets"}
@@ -82,20 +82,22 @@ const BetAnalysisTab = ({
           disabled={
             !analysisResults ||
             analysisResults.length === 0 ||
-            isSavingBetslip
+            isSavingBetslip ||
+            isAnalyzing
           }
           className="tracker-button"
         >
-          {isSavingBetslip ? "💾 Uploading..." : "💾 Upload To DB"}
+          {isSavingBetslip ? "💾 Uploading..." : "Save Recommendations"}
         </button>
         <span role="status" className="text-sm text-gray-300">{uploadStatus}</span>
       </div>
 
       {/* Analysis Results */}
       {analysisResults.length > 0 && (
-        <div className="space-y-4">
-          <h4 className="text-lg font-semibold text-white mb-4">
-            📋 Analysis Results ({analysisResults.length} bets)
+        <details className="tracker-card">
+          <summary className="cursor-pointer font-semibold text-white">Proposed pick analysis ({analysisResults.length} bets)</summary>
+          <h4 className="mt-4 mb-4 text-lg font-semibold text-white">
+            Proposed pick details
           </h4>
 
           <div className="tracker-table">
@@ -598,22 +600,9 @@ const BetAnalysisTab = ({
               </div>
             </div>
           </div>
-        </div>
+        </details>
       )}
-
-      {/* No results message */}
-      {analysisResults.length === 0 && (
-        <div className="text-center py-8">
-          <div className="text-4xl mb-4">📊</div>
-          <h4 className="text-lg font-semibold text-white mb-2">
-            No Analysis Results Yet
-          </h4>
-          <p className="text-gray-300">
-            Click "Fetch & Analyze New Bets" to get started with bet analysis.
-          </p>
-        </div>
-      )}
-    </div>
+    </section>
   );
 };
 

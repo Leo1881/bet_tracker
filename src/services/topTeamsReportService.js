@@ -43,11 +43,23 @@ export function wilsonLowerPercent(wins, sample) {
   return 100 * Math.max(0, (proportion + correction / 2 - margin) / (1 + correction));
 }
 
+function summarizeSettled(rows) {
+  let wins = 0;
+  let losses = 0;
+  const fixtures = new Set();
+  for (const row of rows) {
+    if (!isSettled(row)) continue;
+    if (row.outcome === "win") wins++;
+    else losses++;
+    if (row.fixtureKey) fixtures.add(row.fixtureKey);
+  }
+  return {...winLossRecord(wins, wins + losses), fixtures: fixtures.size};
+}
+
 function summarizeMarket(rows, referenceDate) {
   const settled = rows.filter(isSettled);
   const dated = settled.filter(row => row.date).sort(compareDatedSelections);
-  const stats = winLossRecord(settled.filter(row => row.outcome === "win").length, settled.length);
-  const fixtures = new Set(settled.map(row => row.fixtureKey).filter(Boolean)).size;
+  const stats = summarizeSettled(settled);
   const lastActivity = dated.at(-1)?.date ?? null;
   const daysSinceActivity = lastActivity ? (Date.parse(referenceDate) - Date.parse(lastActivity)) / dayMilliseconds : null;
   const recent = windows.map(limit => {
@@ -61,7 +73,7 @@ function summarizeMarket(rows, referenceDate) {
     Math.min(100, Math.max(0, wilson * 0.5 + volume * 0.3 + recentScore * 0.2));
   const ambiguousDays = new Set(dated.filter((row, index) => row.date === dated[index - 1]?.date).map(row => row.date)).size;
   return {
-    ...stats, fixtures, wilson, volume, composite, recent, lastActivity, daysSinceActivity,
+    ...stats, wilson, volume, composite, recent, lastActivity, daysSinceActivity,
     available: rows.length, unresolvedDates: settled.length - dated.length, ambiguousDays,
   };
 }
@@ -114,6 +126,7 @@ export function prepareTopTeamsReport(selections, blacklist = []) {
       ...team, blacklisted: entry !== undefined,
       blacklistReason: entry?.REASON || entry?.reason || entry?.BLACKLIST_REASON ||
         entry?.blacklist_reason || entry?.NOTE || entry?.note || "",
+      overall: summarizeSettled([...team.markets.values()].flatMap(market => market.overall)),
       markets: [...team.markets.values()].map(({key, label, ...venues}) => ({
         key, label, stats: Object.fromEntries(Object.entries(venues).map(([venue, rows]) => [venue, summarizeMarket(rows, referenceDate)])),
       })).sort((a, b) => compareText(a.label, b.label)),

@@ -945,7 +945,7 @@ const RecommendationAnalysisTab = ({
             No games for this betslip
           </h4>
           <p className="text-gray-300">
-            No saved games found for this betslip. Upload this betslip from Bet Analysis first.
+            No saved games found for this betslip. Save this betslip from Bet Recommendations first.
           </p>
         </div>
       )}
