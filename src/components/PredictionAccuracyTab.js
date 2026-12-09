@@ -122,10 +122,11 @@ function AccuracyReport({report, onPage}) {
     <section className="space-y-2">
       <p className="text-sm text-gray-300">Each comparison uses fixtures where both picks could be scored. Saved AI opinions have no separate capture timestamp.</p>
       <ScoringTable title="Same-fixture comparisons with Primary"
-        headers={["Alternative", "Shared fixtures", "Primary on shared fixtures", "Alternative on shared fixtures", "Only alternative correct", "Only Primary correct"]}
+        headers={["Alternative", "Shared fixtures", "Primary on shared fixtures", "Alternative on shared fixtures", "Only alternative correct", "Only Primary correct", "Both incorrect"]}
         rows={Object.entries(report.pairs).map(([key, pair]) => ({key, values: [
           labels[key], pair.total, fraction(pair.primaryCorrect, pair.total), fraction(pair.alternativeCorrect, pair.total),
           pair.alternativeOnly, pair.primaryOnly,
+          pair.total - pair.primaryCorrect - pair.alternativeOnly,
         ]}))} />
     </section>
 
