@@ -10,6 +10,7 @@ const tabs = [
   { id: "avoidTeams", label: "Avoid Teams", icon: "🚫" },
   { id: "performance", label: "Performance", icon: "⚡" },
   { id: "topTeams", label: "Top Teams", icon: "🏆" },
+  { id: "teamForm", label: "Team Form", icon: "🔥" },
   { id: "swOuCombo", label: "Combo", icon: "🔗" },
   { id: "scoringAnalysis", label: "Scoring Analysis", icon: "⚽" },
   { id: "predictionAccuracy", label: "Prediction Accuracy", icon: "🎯" },
