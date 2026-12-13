@@ -45,6 +45,7 @@ import QueryTab from "./components/QueryTab";
 import BetSlipsTab from "./components/BetSlipsTab";
 import TopTeamsTab from "./components/TopTeamsTab";
 import TeamFormTab from "./components/TeamFormTab";
+import TeamComparisonTab from "./components/TeamComparisonTab";
 import SwOuComboTab from "./components/SwOuComboTab";
 import DailyGamesTab from "./components/DailyGamesTab";
 import ScoringAnalysisTab from "./components/ScoringAnalysisTab";
@@ -66,6 +67,7 @@ function App() {
     setFilteredBets,
     blacklistedTeams,
     teamNotes,
+    newBets,
     setNewBets,
     analysisResults,
     setAnalysisResults,
@@ -2791,6 +2793,14 @@ function App() {
           )}
 
           {activeTab === "teamForm" && <TeamFormTab bets={bets} />}
+          {activeTab === "teamComparison" && (
+            <TeamComparisonTab
+              bets={bets}
+              fixtures={analyzedInputSignature ? newBets : []}
+              loading={isAnalyzing}
+              onAnalysis={() => setActiveTab("recommendations")}
+            />
+          )}
 
           {activeTab === "topTeams" && (
             <TopTeamsTab
