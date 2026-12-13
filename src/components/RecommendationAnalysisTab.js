@@ -2,6 +2,36 @@ import React, { useState, useEffect } from "react";
 import { fetchSheetData } from "../utils/fetchSheetData";
 import { debugLog } from "../utils/debug";
 
+function avoidOutcome({primary_recommendation, recommendation, bet_selection, actual_result}) {
+  const pick = String(primary_recommendation || recommendation || "").trim();
+  if (!/^avoid\b/i.test(pick)) return null;
+  const result = String(actual_result ?? "").trim().toLowerCase();
+  if (String(bet_selection ?? "").trim()) {
+    if (["loss", "lost", "lose"].includes(result)) return "loss";
+    if (["win", "won"].includes(result)) return "win";
+  }
+  return "unscored";
+}
+
+function isScoredPick(match) {
+  return !avoidOutcome(match) && !match.analysis.isPending &&
+    asBoolOrNull(match.system_prediction_accurate) !== null;
+}
+
+function summarizeBetslip(matches) {
+  const summary = {total: matches.length, correct: 0, wrong: 0, pending: 0, unscored: 0,
+    avoid: {loss: 0, win: 0, unscored: 0}};
+  for (const match of matches) {
+    const avoided = avoidOutcome(match);
+    if (avoided) summary.avoid[avoided]++;
+    else if (match.analysis.isPending) summary.pending++;
+    else if (!isScoredPick(match)) summary.unscored++;
+    else if (match.analysis.isCorrect) summary.correct++;
+    else summary.wrong++;
+  }
+  return summary;
+}
+
 // Flexible lookup for Sheet1 row keys (handles Country, HOME_TEAM, Home Team, etc.)
 const getRowVal = (row, ...keys) => {
   if (!row) return "";
@@ -201,7 +231,7 @@ const RecommendationAnalysisTab = ({
             }
             let failureReason = "";
             const confidenceAnalysis = rec.confidence_breakdown && typeof rec.confidence_breakdown === "object" ? rec.confidence_breakdown : {};
-            if (!isCorrect && hasResult && rec.recommendation) {
+            if (hasResult && asBoolOrNull(rec.system_prediction_accurate) === false && !avoidOutcome(rec) && rec.recommendation) {
               failureReason = `Recommendation: ${rec.recommendation}. Result: ${rec.actual_result}`;
             }
             return {
@@ -224,6 +254,7 @@ const RecommendationAnalysisTab = ({
               system_primary_correct: asBoolOrNull(rec.system_primary_correct),
               system_secondary_correct: asBoolOrNull(rec.system_secondary_correct),
               system_tertiary_correct: asBoolOrNull(rec.system_tertiary_correct),
+              system_prediction_accurate: rec.system_prediction_accurate,
               prediction_accurate: rec.system_prediction_accurate != null ? rec.system_prediction_accurate : rec.prediction_accurate,
               your_bet_won: rec.your_bet_won,
               analysis_type: rec.analysis_type,
@@ -239,14 +270,7 @@ const RecommendationAnalysisTab = ({
             };
           });
 
-          const analysis = {
-            total: matched.length,
-            correct: matched.filter((m) => m.analysis.isCorrect).length,
-            wrong: matched.filter(
-              (m) => !m.analysis.isCorrect && !m.analysis.isPending
-            ).length,
-            pending: matched.filter((m) => m.analysis.isPending).length,
-          };
+          const analysis = summarizeBetslip(matched);
 
           debugLog("Final analysis counts:", analysis);
           debugLog(
@@ -394,9 +418,9 @@ const RecommendationAnalysisTab = ({
             let confidenceAnalysis = {};
 
             if (
-              !isCorrect &&
-              rec.actual_result &&
-              rec.actual_result.trim() !== ""
+              !isPending &&
+              asBoolOrNull(rec.system_prediction_accurate) === false &&
+              !avoidOutcome(rec)
             ) {
               const betType = rec.bet_type?.toLowerCase() || "";
               const recommendedTeam = rec.recommendation;
@@ -473,6 +497,7 @@ const RecommendationAnalysisTab = ({
               system_primary_correct: asBoolOrNull(rec.system_primary_correct),
               system_secondary_correct: asBoolOrNull(rec.system_secondary_correct),
               system_tertiary_correct: asBoolOrNull(rec.system_tertiary_correct),
+              system_prediction_accurate: rec.system_prediction_accurate,
               prediction_accurate: rec.system_prediction_accurate != null ? rec.system_prediction_accurate : rec.prediction_accurate,
               your_bet_won: rec.your_bet_won,
               analysis_type: rec.analysis_type,
@@ -491,14 +516,7 @@ const RecommendationAnalysisTab = ({
           setStoredResults({
             matched: matched,
             unmatched: [],
-            analysis: {
-              total: matched.length,
-              correct: matched.filter((m) => m.analysis.isCorrect).length,
-              wrong: matched.filter(
-                (m) => !m.analysis.isCorrect && !m.analysis.isPending
-              ).length,
-              pending: matched.filter((m) => m.analysis.isPending).length,
-            },
+            analysis: summarizeBetslip(matched),
           });
         }
     } catch (error) {
@@ -523,11 +541,13 @@ const RecommendationAnalysisTab = ({
 
       // Filter by result type
       if (selectedFilter === "correct") {
-        filtered = filtered.filter((match) => match.analysis.isCorrect);
+        filtered = filtered.filter((match) => isScoredPick(match) && match.analysis.isCorrect);
       } else if (selectedFilter === "wrong") {
-        filtered = filtered.filter((match) => !match.analysis.isCorrect && !match.analysis.isPending);
+        filtered = filtered.filter((match) => isScoredPick(match) && !match.analysis.isCorrect);
       } else if (selectedFilter === "pending") {
-        filtered = filtered.filter((match) => match.analysis.isPending);
+        filtered = filtered.filter((match) => match.analysis.isPending && !avoidOutcome(match));
+      } else if (selectedFilter === "avoid") {
+        filtered = filtered.filter(avoidOutcome);
       }
 
       return filtered;
@@ -666,13 +686,14 @@ const RecommendationAnalysisTab = ({
       </div>
 
       {/* Filters */}
-      {comparisonResults && (
+      {selectedBetslip && (storedResults || comparisonResults) && (
         <div className="mb-6 flex gap-4 items-center flex-wrap">
           <div>
-            <label className="text-white text-sm font-medium mb-2 block">
+            <label htmlFor="recommendation-result-filter" className="text-white text-sm font-medium mb-2 block">
               Show:
             </label>
             <select
+              id="recommendation-result-filter"
               value={selectedFilter}
               onChange={(e) => setSelectedFilter(e.target.value)}
               className="px-3 py-2 rounded-lg bg-white/10 text-white border border-white/20"
@@ -681,6 +702,7 @@ const RecommendationAnalysisTab = ({
               <option value="correct">✅ Correct Only</option>
               <option value="wrong">❌ Wrong Only</option>
               <option value="pending">⏳ Pending Only</option>
+              <option value="avoid">AVOID Only</option>
             </select>
           </div>
         </div>
@@ -737,9 +759,29 @@ const RecommendationAnalysisTab = ({
                 })()}
               </div>
               <div className="text-gray-300 text-sm">Stored betslip accuracy</div>
+              <div className="text-gray-400 text-xs">Excludes AVOID, pending, and unscorable picks</div>
             </div>
           </div>
         )}
+
+      {selectedBetslip && (() => {
+        const avoid = (storedResults?.analysis || comparisonResults?.analysis)?.avoid;
+        if (!avoid || !(avoid.loss + avoid.win + avoid.unscored)) return null;
+        const graded = avoid.loss + avoid.win;
+        return <section className="tracker-card mb-6" aria-label="AVOID recommendations">
+          <h4 className="font-semibold text-white">AVOID recommendations</h4>
+          <p className="mt-1 text-sm text-gray-300">
+            {graded
+              ? `${avoid.loss} of ${graded} bets lost after an AVOID recommendation (${(100 * avoid.loss / graded).toFixed(1)}%).`
+              : "No wins or losses have been recorded for these AVOID recommendations."}
+          </p>
+          <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-sm text-gray-300">
+            <div><dt>Your bet lost · AVOID helped</dt><dd className="font-semibold text-green-400">{avoid.loss}</dd></div>
+            <div><dt>Your bet won · AVOID missed</dt><dd className="font-semibold text-red-400">{avoid.win}</dd></div>
+            <div><dt>Pending or unscored</dt><dd className="font-semibold">{avoid.unscored}</dd></div>
+          </dl>
+        </section>;
+      })()}
 
       {/* Confidence Factor Analysis */}
       {comparisonResults &&
@@ -793,7 +835,7 @@ const RecommendationAnalysisTab = ({
                     Score
                   </th>
                   <th className="text-left py-3 px-2 text-white font-medium">
-                    Actual Result
+                    Your Bet Result
                   </th>
                   <th className="text-center py-3 px-2 text-white font-medium">
                     System Result (P / S / T)
@@ -811,9 +853,9 @@ const RecommendationAnalysisTab = ({
                   <tr
                     key={index}
                     className={`border-b border-white/10 ${
-                      match.analysis?.isCorrect
+                      avoidOutcome(match) === "loss" || (isScoredPick(match) && match.analysis.isCorrect)
                         ? "bg-green-500/5"
-                        : "bg-red-500/5"
+                        : avoidOutcome(match) === "win" || isScoredPick(match) ? "bg-red-500/5" : ""
                     }`}
                   >
                     <td className="py-3 px-2 text-white font-medium">
@@ -861,6 +903,9 @@ const RecommendationAnalysisTab = ({
                         : match.actual_result === "Loss"
                         ? "❌ LOSS"
                         : match.actual_result || "⏳ PENDING"}
+                      {avoidOutcome(match) && <span className="block text-xs font-normal text-gray-300">
+                        {{loss: "AVOID helped", win: "AVOID missed", unscored: "AVOID unscored"}[avoidOutcome(match)]}
+                      </span>}
                     </td>
                     <td className="py-3 px-2 text-center">
                       <div className="space-y-1 text-sm leading-tight">
@@ -912,7 +957,7 @@ const RecommendationAnalysisTab = ({
       )}
 
       {/* No Results Message */}
-      {comparisonResults && filteredResults.length === 0 && selectedBetslip && (
+      {(storedResults || comparisonResults)?.matched?.length > 0 && filteredResults.length === 0 && selectedBetslip && (
         <div className="text-center py-8">
           <div className="text-4xl mb-4">📊</div>
           <h4 className="text-lg font-semibold text-white mb-2">
