@@ -1,4 +1,4 @@
-import { normalizeFixtureDate } from "./utils/fixtureDate";
+import {standingsIssue} from "./utils/sheet3Snapshot";
 import { prepareBetslipUpload } from "./utils/betslipUpload";
 import { evaluateFixtureRecommendations } from "./services/recommendationEngineService";
 import { parseFinalScore } from "./services/historicalMatchService";
@@ -1014,6 +1014,8 @@ function App() {
       )];
 
       return {
+        sourceRow: bet.id,
+        effectiveForm: Object.fromEntries(Object.entries(bet).filter(([key]) => key.startsWith("LAST_"))),
         rank: index + 1,
         match: `${bet.HOME_TEAM} vs ${bet.AWAY_TEAM}`,
         date: bet.DATE,
@@ -1393,6 +1395,14 @@ function App() {
         return;
       }
 
+      const warnings = fetchedNewBets.flatMap(row => {
+        const issue = standingsIssue(row);
+        return issue ? [`Row ${row.id + 1} · ${row.HOME_TEAM} vs ${row.AWAY_TEAM} — ${issue}`] : [];
+      });
+      if (warnings.length) {
+        alert("Check Sheet3 before generating recommendations.\n\n" + warnings.join("\n"));
+        return;
+      }
       // Use the service to analyze new bets
       const { results } = await analyzeNewBetsService(fetchedNewBets);
 
@@ -1414,20 +1424,21 @@ function App() {
 
   // New flow: save current betslip to betslip_recommendations (no link to old recommendation_tracking)
   const buildUploadRows = () => {
-    const fixtureKey = (date, betId, country, league, home, away) => JSON.stringify([
-      normalizeFixtureDate(date, betId),
-      ...[country, league, home, away].map(value => String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ")),
-    ]);
-    const betId = analysisResults?.[0]?.BET_ID;
-    const byFixture = new Map(betRecommendations.map(rec =>
-      [fixtureKey(rec.date, betId, rec.country, rec.league, rec.home_team, rec.away_team), rec]));
+    const inputs = analyzedInputSignature ? JSON.parse(analyzedInputSignature) : [];
+    const byRow = new Map(betRecommendations.map(rec => [rec.sourceRow, rec]));
     return (analysisResults || [])
         .map((result) => {
-          const full = byFixture.get(fixtureKey(
-            result.DATE, betId, result.COUNTRY, result.LEAGUE, result.HOME_TEAM, result.AWAY_TEAM,
-          ));
+          const full = byRow.get(result.id);
           if (!full) return null;
           return {
+            snapshot: {
+              input: inputs[result.id - 1],
+              effectiveForm: full.effectiveForm,
+              recentForm: full.recentFormData,
+              candidates: full.candidates,
+              blacklist: full.blacklistWarning,
+              upstream: result.recommendation,
+            },
             date: result.DATE,
             country: result.COUNTRY ?? null,
             league: result.LEAGUE ?? null,
@@ -1484,8 +1495,8 @@ function App() {
   };
   const [lastUpload, setLastUpload] = useState(null);
   const [uploadError, setUploadError] = useState('');
-  const uploadSignature = JSON.stringify([analysisResults?.[0]?.BET_ID, buildUploadRows()]);
-  const uploadStatus = uploadError ? `Upload failed: ${uploadError}` : lastUpload?.signature === uploadSignature ? `Saved ${lastUpload.count} records, kept ${lastUpload.skipped} existing at ${lastUpload.time}` : lastUpload?.betId === analysisResults?.[0]?.BET_ID && lastUpload ? 'Changes not uploaded' : 'Current run not confirmed uploaded';
+  const uploadSignature = JSON.stringify([analysisResults?.[0]?.BET_ID, recommendationsGeneratedAt, analyzedInputSignature]);
+  const uploadStatus = uploadError ? `Upload failed: ${uploadError}` : lastUpload?.signature === uploadSignature ? `Saved ${lastUpload.count} records, kept ${lastUpload.skipped} existing · ${lastUpload.snapshots} snapshots confirmed at ${lastUpload.time}` : lastUpload?.betId === analysisResults?.[0]?.BET_ID && lastUpload ? 'Changes not uploaded' : 'Current run not confirmed uploaded';
   const saveBetslipToDb = async () => {
     if (isAnalyzing || isSavingBetslip || !analysisResults?.length) return;
     try {
@@ -1507,7 +1518,7 @@ function App() {
       const pastWarning = past
         ? `\n\nConfirm saving ${past} past fixtures: ${upload.lateOriginal} late original and ${upload.retrospective} retrospective. Past captures are excluded from prospective accuracy.`
         : "";
-      if (!window.confirm(`Upload ${upload.rows.length} recommendations for betslip ${betId}? Existing records will be kept.${pastWarning}`)) return;
+      if (!window.confirm(`Upload ${upload.rows.length} recommendations and Sheet3 snapshots for betslip ${betId}? Existing records will be kept.${pastWarning}`)) return;
       const response = await fetch("/api/betslip-recommendations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1525,8 +1536,10 @@ function App() {
       }
       const data = await response.json();
       if (Number(data.stored) + Number(data.skipped) !== upload.rows.length) throw new Error('Database reported an incomplete upload.');
-      setLastUpload({betId, signature: uploadSignature, count: data.stored, skipped: data.skipped, time: new Date().toLocaleString()});
-      alert(`✅ Saved ${data.stored} games for betslip ${betId}. Kept ${data.skipped} existing records.`);
+      if (data.snapshotsCreated + data.snapshotsReused !== upload.rows.length)
+        throw new Error("Snapshot storage unconfirmed. Keep Sheet3 and check the server version.");
+      setLastUpload({betId, snapshots: upload.rows.length, signature: uploadSignature, count: data.stored, skipped: data.skipped, time: new Date().toLocaleString()});
+      alert(`✅ Saved ${data.stored} games for betslip ${betId}. Kept ${data.skipped} existing records.\nSheet3 snapshots saved — ${data.snapshotsCreated} new, ${data.snapshotsReused} reused.`);
     } catch (error) {
       setUploadError(error.message);
       console.error("Error saving betslip:", error);

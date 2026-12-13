@@ -1,3 +1,4 @@
+const snapshots = require("./backend/inputSnapshots.cjs");
 const {accuracyFilters, buildPredictionAccuracy} = require("./backend/predictionAccuracy.cjs");
 const {evaluateRecommendation} = require("./backend/recommendationSettlement.cjs");
 const {originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture} = require("./backend/fixturePersistence.cjs");
@@ -802,11 +803,22 @@ app.post("/api/betslip-recommendations", async (req, res) => {
     if (upload.rows.some(row => identity(row).some(value => typeof value !== "string" || !value.trim()))) {
       return res.status(400).json({error: "Fixture date, country, competition and both teams are required."});
     }
+    const capture = upload.rows.some(row => row.snapshot != null);
+    if (capture) {
+      if (!upload.generatedAt) return res.status(400).json({error: "Invalid snapshot generation time."});
+      const {validateSnapshot} = await import("./src/utils/sheet3Snapshot.js");
+      try {
+        upload.rows.forEach(row => validateSnapshot(row, bet_id));
+      } catch (error) {
+        return res.status(400).json({error: error.message});
+      }
+    }
     const sid = betslip_id || `betslip_${Date.now()}`;
     client = await pool.connect();
     await client.query("BEGIN");
     // Cross-slip uploads can overlap in any order. Use one lock for fixture capture.
     await client.query("SELECT pg_advisory_xact_lock(54116, 1)");
+    let snapshotsCreated = 0;
     let stored = 0;
     for (const row of upload.rows) {
       const key = identity(row);
@@ -837,9 +849,12 @@ app.post("/api/betslip-recommendations", async (req, res) => {
           row.bet_type ?? null, row.bet_selection ?? null, row.capture_kind, upload.generatedAt],
       );
       stored += association.rowCount;
+      if (capture) snapshotsCreated += await snapshots.saveSnapshot(
+        client, fixture.id, row, upload.generatedAt, inserted.rowCount === 1);
     }
     await client.query("COMMIT");
-    res.json({success: true, bet_id, stored, skipped: upload.rows.length - stored});
+    res.json({success: true, bet_id, stored, skipped: upload.rows.length - stored,
+      snapshotsCreated, snapshotsReused: capture ? upload.rows.length - snapshotsCreated : 0});
   } catch (error) {
     if (client) await client.query("ROLLBACK").catch(() => {});
     console.error("Error saving betslip recommendations:", error);
@@ -865,6 +880,21 @@ app.delete("/api/betslip-recommendations/batch", async (req, res) => {
 });
 
 // List saved betslips / games (optional ?bet_id= filter)
+app.get("/api/betslip-recommendations/snapshots", async (req, res) => {
+  const betId = req.query.bet_id;
+  if (typeof betId !== "string" || !betId.trim()) return res.status(400).json({error: "Provide bet_id."});
+  try {
+    const {rows} = await pool.query(
+      `SELECT r.*, s.fixture_id, s.sheet3, f.actual_home_score, f.actual_away_score
+       FROM fixture_prediction_runs r JOIN fixture_input_snapshots s ON s.id=r.snapshot_id
+       JOIN recommendation_fixtures f ON f.id=s.fixture_id
+       WHERE r.bet_id=$1 ORDER BY r.generated_at, r.snapshot_id`, [betId]);
+    res.json(rows);
+  } catch (error) {
+    res.status(500).json({error: error.message});
+  }
+});
+
 app.get("/api/betslip-recommendations", async (req, res) => {
   try {
     const { bet_id } = req.query;
@@ -1474,6 +1504,12 @@ async function startServer() {
     `);
   } catch (e) {
     console.warn("Could not ensure scoreboard columns:", e.message);
+  }
+
+  try {
+    await pool.query(snapshots.schema);
+  } catch (error) {
+    console.error("Sheet3 snapshot storage unavailable. Snapshot uploads will fail.", error.message);
   }
 
   app.listen(PORT, process.env.HOST || "127.0.0.1", () => {
