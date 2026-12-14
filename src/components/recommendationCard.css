@@ -1,5 +1,5 @@
 .pick-card {
-  background: white; color: #172442; border-radius: 16px; overflow: hidden;
+  @apply bg-white/5 text-white rounded-xl backdrop-blur-sm; overflow: hidden;
   box-shadow: 0 4px 14px #02061720; overflow-wrap: anywhere; font-size: 14px;
 }
 .pick-card header, .pick-reasons {padding: 14px 20px}
@@ -7,35 +7,36 @@
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
 }
 .pick-meta, .pick-banner {justify-content: space-between}
-.pick-meta {font-size: 12px; color: #52627a; font-weight: 600}
-.pick-meta strong {color: #056443}
+.pick-meta {font-size: 12px; color: #cbd5e1; font-weight: 600}
+.pick-meta strong {color: #6ee7b7}
 .pick-card h4, .pick-banner h5 {font-size: 19px; font-weight: 750; line-height: 1.3; margin-top: 4px}
 .pick-forms {margin-top: 10px; gap: 12px 24px}
 .pick-form {font-size: 13px}
-.pick-form span {display: inline-block; font-size: 12px; font-weight: 700; border-radius: 5px; padding: 2px 7px; background: #dcfce7; color: #166534}
-.pick-form span + span {margin-left: 4px; background: #fff1c7; color: #854504}
-.pick-form span:last-child {background: #ffe4e6; color: #9f1239}
+.pick-form span {display: inline-block; font-size: 12px; font-weight: 700; border-radius: 5px; padding: 2px 7px; background: #10b98133; color: #a7f3d0}
+.pick-form span + span {margin-left: 4px; background: #f59e0b26; color: #fde68a}
+.pick-form span:last-child {background: #f43f5e33; color: #fecdd3}
 .pick-badges:not(:empty) {margin-top: 10px}
-.pick-badges > span {color: #334155; font-size: 12px}
-.pick-banner {margin: 0 12px; padding: 12px 16px; border-radius: 10px; background: #edf3ff; color: #1e40af}
-.pick-banner.ready {background: #e1f8ee; color: #07583f}
-.pick-banner.skip {background: #fff3dc; color: #853609}
+.pick-badges > span {font-size: 12px}
+.pick-banner {margin: 0 12px; padding: 12px 16px; border-radius: 10px; @apply border border-sky-400/30 bg-sky-500/10 text-sky-200;}
+.pick-banner.ready {@apply border-emerald-400/30 bg-emerald-500/10 text-emerald-200;}
+.pick-banner.skip {@apply border-amber-400/30 bg-amber-500/10 text-amber-200;}
 .pick-banner small {font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .06em}
 .pick-banner p {margin-top: 4px}
 .pick-rating {display: flex; align-items: center; gap: 10px; font-size: 13px; font-variant-numeric: tabular-nums}
-.pick-rating strong {border-radius: 24px; background: #ffffffc9; padding: 4px 10px}
-.pick-reasons {padding-bottom: 0; color: #374760; line-height: 1.55}
+.pick-rating strong {border-radius: 24px; background: #02061740; padding: 4px 10px}
+.pick-reasons {padding-bottom: 0; color: #d1d5db; line-height: 1.55}
 .pick-reasons section {padding: 10px 0 10px 22px; position: relative}
-.pick-reasons section + section {border-top: 1px solid #e2e8f0}
-.pick-reasons h6 {color: #172442; font-size: 15px; font-weight: 700}
-.pick-reasons h6::before {content: ""; position: absolute; top: 18px; left: 2px; width: 9px; height: 9px; border-radius: 3px; background: #059669}
-.pick-reasons section:nth-child(2) h6::before {background: #d97706}
-.pick-reasons section:nth-child(3) h6::before {background: #dc5046}
-.pick-reasons section:last-of-type h6::before {background: #5476a8}
-.pick-footer {padding: 10px 20px; font-size: 12px; color: #475569}
-.pick-footer button {color: #234575; font-weight: 650; min-height: 34px}
+.pick-reasons section + section {border-top: 1px solid #ffffff1a}
+.pick-reasons h6 {color: #ffffff; font-size: 15px; font-weight: 700}
+.pick-reasons h6::before {content: ""; position: absolute; top: 18px; left: 2px; width: 9px; height: 9px; border-radius: 3px; background: #34d399}
+.pick-reasons section:nth-child(2) h6::before {background: #fbbf24}
+.pick-reasons section:nth-child(3) h6::before {background: #fb7185}
+.pick-reasons section:last-of-type h6::before {background: #93c5fd}
+.pick-footer {padding: 10px 20px; font-size: 12px; color: #cbd5e1}
+.pick-footer button {color: #c7d2fe; font-weight: 650; min-height: 34px}
 .pick-footer button:first-of-type {margin-right: auto}
-.pick-footer button + button {border: 1px solid #cbd5e1; border-radius: 8px; padding: 4px 12px}
+.pick-footer button + button {border: 1px solid #818cf866; border-radius: 8px; padding: 4px 12px}
+.pick-footer button + button:hover {background: #6366f126}
 .pick-footer button:hover {text-decoration: underline}
 @media(max-width:600px) {
   .pick-card header,.pick-footer,.pick-reasons {padding-inline: 12px}
