@@ -44,3 +44,22 @@ test("labels a context-only score without suggesting historical support", () => 
   expect(screen.getByText("Context-only model score (uncalibrated): 96.9")).toBeInTheDocument();
   expect(screen.getByText("Available opponent evidence is unused in the final model score.")).toBeInTheDocument();
 });
+
+test("the explanation compares form and standings and keeps technical data separate", () => {
+  const toggle = jest.fn();
+  const rec = {...match, home_team:"Alpha", away_team:"Beta", proposedBetLabel:"Win – Home Win",
+    proposedBetVerdict:{category:"Compatible selection"}, standingsContext:{homeLead:3},
+    recentFormData:{homeWins:4,homeDraws:1,awayWins:2,awayLosses:2,awayDraws:1},
+    bestBet:{type:"Double Chance", marketKey:"1X", stakeEligible:true, riskLevel:"Low",
+      recommendation:{bet:"Alpha or Draw", confidence:88.9, totalBets:10, unbeaten:8}}};
+  const props = {rec, recKey:"fixture", onToggleExpanded:toggle};
+  const {rerender} = render(<RecommendationGameCard {...props} />);
+  expect(screen.queryByText("Supporting evidence")).toBeNull();
+  screen.getByRole("button",{name:/Why this pick/}).click();
+  expect(toggle).toHaveBeenCalledWith("fixture");
+  rerender(<RecommendationGameCard {...props} expanded />);
+  expect(screen.getByText(/3 points ahead of Beta/)).toBeVisible();
+  expect(screen.getByText(/draw also wins/)).toBeVisible();
+  expect(screen.getByText(/8 of 10/)).toBeVisible();
+  expect(screen.getByText("All assessed candidates")).not.toBeVisible();
+});

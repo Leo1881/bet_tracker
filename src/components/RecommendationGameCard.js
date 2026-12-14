@@ -3,19 +3,19 @@ import {isTicketReady, ticketReadinessReasons} from "../services/finalSelectionS
 import React from "react";
 import AiSecondOpinion from "./AiSecondOpinion";
 
-const fmtPickLine = (card) => {
-  if (!card?.recommendation) return "—";
-  const bet = card.recommendation.bet;
-  const conf = card.recommendation.confidence;
-  if (bet === "AVOID") return "AVOID";
-  const confLabel =
-    conf != null && !Number.isNaN(Number(conf))
-      ? ` (score ${Number(conf).toFixed(1)})`
-      : "";
-  return `${bet}${confLabel}`;
-};
+import {explainPick, formRecord} from "./pickExplanation";
+import "./recommendationCard.css";
 
-const isCardTicketReady = isTicketReady;
+function FormSummary({name, record}) {
+  const {wins, draws, losses, total} = record;
+  return <div className="pick-form">
+    <strong>{name}</strong>
+    {total ? <div>
+      <span>{wins}W</span><span>{draws}D</span><span>{losses}L</span>
+    </div> : <small>Form unavailable</small>}
+  </div>;
+}
+
 const metric = v => v == null || !Number.isFinite(Number(v)) ? 'Unavailable' : Number(v).toFixed(1)+'%';
 
 const verdictColors = {
@@ -270,36 +270,26 @@ function RecommendationGameCard({
   const hero = rec.bestBet || rec.primary;
   const candidates = rec.candidates || [rec.primary,rec.secondary,rec.tertiary].filter(Boolean);
   const form = rec.recentFormData;
-  const formHome = form
-    ? `${form.homeWins ?? 0}W-${form.homeDraws ?? 0}D-${form.homeLosses ?? 0}L`
-    : null;
-  const formAway = form
-    ? `${form.awayWins ?? 0}W-${form.awayDraws ?? 0}D-${form.awayLosses ?? 0}L`
-    : null;
+  const show = hero?.recommendation?.bet && (!filterTicketReady || isTicketReady(hero));
+  const explanation = show ? explainPick(rec, hero, candidates) : null;
+  const avoid = hero?.recommendation?.bet === "AVOID";
+  const ready = isTicketReady(hero);
+  const score = hero?.recommendation?.modelScore ?? rec.confidence ?? hero?.recommendation?.confidence;
 
   return (
-    <div
-      className={`bg-white/5 backdrop-blur-sm rounded-xl border ${borderClass} overflow-hidden`}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 border-b border-white/10">
-        <div className="min-w-0">
-          <h4 className="text-base font-bold text-white">{rec.match}</h4>
-          <p className="text-gray-400 text-xs mt-0.5">
-            {rec.country} · {rec.league}
-            {form && (
-              <span className="text-gray-500">
-                {" "}
-                · Form {formHome} / {formAway}
-                {form.formSource === "previous_season" ? " (prev season)" : ""}
-              </span>
-            )}
-          </p>
-          <div className="flex flex-wrap gap-1.5 mt-2">
-            {(onTicket || ticketBadge) && (
-              <span className="px-1.5 py-0.5 rounded text-[11px] border bg-emerald-500/20 border-emerald-400/40 text-emerald-200 font-medium">
-                On ticket
-              </span>
-            )}
+    <article className={`pick-card border ${borderClass}`}>
+      <header>
+        <div className="pick-meta">
+          <span>{[rec.country, rec.league, rec.date].filter(Boolean).join(" · ")}</span>
+          {(onTicket || ticketBadge) && <strong>✓ On ticket</strong>}
+        </div>
+        <h4>{rec.match}</h4>
+        {form && <div className="pick-forms">
+          <FormSummary name={rec.home_team || "Home"} record={formRecord(form,"home")} />
+          <FormSummary name={rec.away_team || "Away"} record={formRecord(form,"away")} />
+          {form.formSource === "previous_season" && <small>Previous season</small>}
+        </div>}
+        <div className="pick-badges">
             {sofaEnrich && (
               <span
                 className={`px-1.5 py-0.5 rounded text-[11px] border ${
@@ -381,23 +371,6 @@ function RecommendationGameCard({
                   : ""}
               </span>
             )}
-            {rec.performanceNote && (
-              <span
-                className={`px-1.5 py-0.5 rounded text-[11px] border ${
-                  rec.performanceNote.tier === "caution"
-                    ? "bg-red-500/15 border-red-500/30 text-red-300"
-                    : rec.performanceNote.tier === "risky"
-                      ? "bg-amber-500/15 border-amber-500/30 text-amber-300"
-                      : rec.performanceNote.tier === "strong"
-                        ? "bg-green-500/15 border-green-500/30 text-green-300"
-                        : "bg-white/5 border-white/15 text-gray-300"
-                }`}
-                title={`Your record in ${rec.performanceNote.label}`}
-              >
-                Historical bet record: {rec.performanceNote.label}{" "}
-                {(rec.performanceNote.winRate * 100).toFixed(0)}%
-              </span>
-            )}
             {rec.lossWarning?.isRisky && (
               <span
                 className="px-1.5 py-0.5 rounded text-[11px] border bg-red-500/15 border-red-500/30 text-red-300"
@@ -433,42 +406,35 @@ function RecommendationGameCard({
                 {rec.proposedBetVerdict.category ?? (rec.proposedBetVerdict.agrees ? "Agree" : "Disagree")}
               </span>
             )}
-          </div>
+          {!rec.proposedBetVerdict && rec.proposedBetLabel && <span>Your pick · {rec.proposedBetLabel}</span>}
         </div>
-        <div className="text-right shrink-0">
-          <div className="text-blue-400 font-semibold text-sm">
-            {hero?.recommendation?.scoreEvidence === "Context-only" ? "Context-only model score (uncalibrated)" : "Model score (uncalibrated)"} {Number(rec.confidence ?? 0).toFixed(1)}
-          </div>
-          <div className="text-gray-500 text-xs">Recommended market odds: {rec.odds ?? "Not captured"}</div>
-
+      </header>
+      {explanation && <section className={`pick-banner ${avoid ? "skip" : ready ? "ready" : "review"}`}>
+        <div>
+          <small>{avoid ? "AVOID" : `${ready ? "Recommended" : "Review only · Not ticket eligible"} · ${hero.type}`}</small>
+          <h5>{explanation.title}</h5>
+          {expanded && <p>{explanation.meaning}</p>}
         </div>
+        {!avoid && <div className="pick-rating">
+          {hero.riskLevel && <strong>{hero.riskLevel} risk</strong>}
+          {Number.isFinite(score) && <span title="This score is not a win probability">Score {score.toFixed(1)}/100</span>}
+        </div>}
+      </section>}
+      {expanded && explanation && <div className="pick-reasons">
+        {explanation.sections.map(([title, body]) => <section key={title}>
+          <h6>{title}</h6><p>{body}</p>
+        </section>)}
+        {rec.performanceNote && <p>Your past bets in {rec.performanceNote.label} won {(rec.performanceNote.winRate * 100).toFixed(0)}% of the time across all markets.</p>}
+        {!avoid && <small>Model scores are not win probabilities. {hero.evidenceRisk && `Evidence risk · ${hero.evidenceRisk}`}</small>}
+      </div>}
+      <div className="pick-footer">
+        {expanded && <span>Recommended market odds: {rec.odds ?? "Not captured"}</span>}
+        <button type="button" aria-expanded={!!expanded} onClick={() => onToggleExpanded(recKey)}>
+          {expanded ? "Hide explanation ↑" : avoid ? "Why skip this game? ↓" : "Why this pick? ↓"}
+        </button>
+        {!aiResult && !aiLoading && <button type="button" onClick={() => onFetchAi(rec)}>AI opinion</button>}
       </div>
-
-      <div className="p-4 space-y-3">
-        {hero && (!filterTicketReady || isCardTicketReady(hero)) && (
-          <div className="rounded-lg border border-purple-400/40 bg-purple-500/10 px-4 py-3">
-            <div className="text-purple-300 text-[10px] font-semibold uppercase tracking-wide">
-              {hero.recommendation.bet === 'AVOID' ? 'No eligible market' : isTicketReady(hero) ? 'Ticket-eligible recommendation' : 'Analytical recommendation'}
-            </div>
-            <div className="text-white font-medium mt-0.5">{hero.type}</div>
-            <div
-              className={`text-lg font-semibold ${
-                hero.recommendation.bet === "AVOID"
-                  ? "text-red-400"
-                  : "text-purple-200"
-              }`}
-            >
-              {fmtPickLine(hero)}
-            </div>
-            <div className="text-gray-500 text-xs mt-1">
-              Overall Risk: {hero.riskLevel || "—"} · Evidence Risk: {hero.evidenceRisk || "—"} · {isTicketReady(hero) ? "Ticket eligible" : "Not ticket eligible"}
-            </div>
-          </div>
-        )}
-
-        {hero?.eligibilityReasons?.length > 0 && <div className="text-xs text-gray-400">{hero.eligibilityReasons.join(" · ")}</div>}
-        {sofaEnrich?.matched && <SofaEnrichPanel sofaEnrich={sofaEnrich} />}
-
+      <div className="bg-slate-900 text-white">
         {(aiResult || aiError || aiLoading) && (
           <AiSecondOpinion
             result={aiResult}
@@ -478,29 +444,10 @@ function RecommendationGameCard({
           />
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onToggleExpanded(recKey)}
-            className="text-xs px-2.5 py-1 rounded border border-white/15 text-gray-300 hover:bg-white/10"
-          >
-            {expanded
-              ? "Hide details"
-              : `Details · ${candidates.length} candidates`}
-          </button>
-          {!aiResult && !aiLoading && (
-            <button
-              type="button"
-              onClick={() => onFetchAi(rec)}
-              className="text-xs px-2.5 py-1 rounded border border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/20"
-            >
-              AI pick
-            </button>
-          )}
-        </div>
-
         {expanded && (
-          <div className="space-y-3 pt-1 border-t border-white/10">
+          <details className="space-y-3 p-4">
+            <summary className="cursor-pointer text-sm font-semibold">Technical details · {candidates.length} candidates</summary>
+            {sofaEnrich?.matched && <SofaEnrichPanel sofaEnrich={sofaEnrich} />}
             <div className="space-y-2">
               <h5 className="text-sm font-semibold text-white">All assessed candidates</h5>
               <p className="text-xs text-gray-400">Model scores are uncalibrated. Market eligibility, final selection and ticket readiness use separate checks.</p>
@@ -587,18 +534,10 @@ function RecommendationGameCard({
                 {hero.oddsPerformance.message}
               </p>
             )}
-            {!aiResult && !aiError && (
-              <AiSecondOpinion
-                result={aiResult}
-                error={aiError}
-                loading={aiLoading}
-                onFetch={() => onFetchAi(rec)}
-              />
-            )}
-          </div>
+          </details>
         )}
       </div>
-    </div>
+    </article>
   );
 }
 

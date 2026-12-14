@@ -1,0 +1,114 @@
+export function formRecord(form, side) {
+  const [wins, draws, losses] = ["Wins", "Draws", "Losses"].map(key => Number(form?.[side + key] ?? 0));
+  return {wins, draws, losses, total: wins + draws + losses};
+}
+
+function rejection(card) {
+  const reasons = (card.eligibilityReasons || []).join(" ");
+  if (card.marketReasons?.some(item => item.id === "upstream-avoid"))
+    return "The initial fixture review flagged this game before the markets were ranked.";
+  if (/Wilson lower bound/i.test(reasons))
+    return "After allowing for the number of games available, the past results were too uncertain.";
+  if (/draw rate/i.test(reasons)) return "Too many of the past games ended level.";
+  if (/odds policy/i.test(reasons)) return "The win odds were missing or outside the range allowed for this team’s form.";
+  if (/score below/i.test(reasons)) return "It scored below the minimum for this market.";
+  if (/sample|insufficient history|too few/i.test(reasons)) return "There were too few past games to judge it.";
+  if (/separation|ranked higher/i.test(reasons)) return "The evidence didn’t clearly favour this side over the alternative.";
+  return "It didn’t pass the market checks. See technical details for the exact rule.";
+}
+
+function history(card) {
+  const r = card.recommendation;
+  if (r.scoreEvidence === "Context-only")
+    return "The score relies on context alone. Past results for this market carry no weight.";
+  const n = r.totalBets ?? r.totalGames ?? r.total;
+  if (!n) return "No historical sample size was recorded for this pick.";
+  const rate = r.historicalSuccessRate ?? r.successRate ?? r.winRate;
+  const hits = r.hits ?? r.unbeaten ?? (Number.isFinite(rate) ? Math.round(rate * n / 100) : null);
+  const sample = hits == null ? `The engine reviewed ${n} games.` :
+    `This outcome occurred in ${hits} of ${n} past games in the sample.`;
+  const opponent = r.opponentEvidence;
+  const caution = opponent?.effectiveWeight === 0 && opponent.total < 3
+    ? " There were too few separate opponent results to influence the score." : "";
+  return sample + (n < 20 ? " That’s a small sample." : "") + caution;
+}
+
+export function explainPick(rec, hero, candidates) {
+  const pick = hero.recommendation.bet;
+  const other = candidates.find(c => !c.stakeEligible && c.recommendation?.bet && c.recommendation.bet !== pick);
+  if (pick === "AVOID") {
+    return {
+      title: "Skip this fixture",
+      meaning: "No market passed all the checks.",
+      sections: [
+        ["Why skip it?", other ? `${other.recommendation.bet} was ruled out. ${rejection(other)}` :
+          "The engine couldn’t identify a qualifying selection."],
+        ["Your selection", rec.proposedBetLabel ? `${rec.proposedBetLabel} didn’t receive a recommendation. This doesn’t predict a loss.` :
+          "There is no pick to add to the ticket."],
+        ["Supporting evidence", other ? `For ${other.recommendation.bet} — ${history(other)}` : "No alternative was recorded."],
+      ],
+    };
+  }
+  const team = hero.teamForBet || pick.replace(/ or draw$/i, "");
+  const home = team === rec.home_team;
+  const opponent = home ? rec.away_team : rec.home_team;
+  const side = formRecord(rec.recentFormData, home ? "home" : "away");
+  const rival = formRecord(rec.recentFormData, home ? "away" : "home");
+  const goals = pick.match(/^(over|under) (\d+)\.5/i);
+  const dc = hero.type === "Double Chance";
+  let title = pick, meaning, risk, why;
+  if (goals) {
+    const over = goals[1].toLowerCase() === "over";
+    const limit = Number(goals[2]);
+    const low = `${limit} or fewer goals`, high = `${limit + 1} or more goals`;
+    title = `${over ? "Over" : "Under"} ${limit}.5 goals`;
+    meaning = `Needs ${over ? high : low} between both teams.`;
+    risk = `A finish with ${over ? low : high} loses this pick.`;
+    why = "The engine ranked the combined goal total highest among the options that passed its checks. Either team can score.";
+  } else if (hero.type === "Double Chance 12") {
+    title = "Either team to win (12)";
+    meaning = "A win for either side counts.";
+    risk = "Any draw loses this pick, including 0–0.";
+    why = "The past games had few enough draws to qualify. You don’t need to predict which team wins.";
+  } else {
+    title = dc ? `${team} or Draw (${home ? "1X" : "X2"})` : `${team} to win`;
+    meaning = dc ? `Wins if ${team} win or draw.` : `${team} need to win outright.`;
+    risk = dc ? `A win for ${opponent || "the other side"} loses this pick.` :
+      `A draw or a win for ${opponent || "the other side"} loses this pick.`;
+    const period = rec.recentFormData?.formSource === "previous_season" ? " from the previous season" : "";
+    const record = side.losses === 0 ? `went unbeaten with ${side.wins} wins` : `won ${side.wins} of ${side.total}`;
+    why = side.total ? `Across the ${side.total} games shown${period}, ${team} ${record}.` : "";
+    if (rival.total && opponent) why += ` ${opponent} lost ${rival.losses} of ${rival.total}.`;
+    const table = rec.standingsContext;
+    if (table && opponent) {
+      const lead = home ? table.homeLead : -table.homeLead;
+      const gap = Math.abs(lead);
+      const difference = lead ? `${gap} point${gap === 1 ? "" : "s"} ${lead > 0 ? "ahead of" : "behind"}` : "level on points with";
+      why += ` ${team} sit ${difference} ${opponent}.`;
+    }
+    if (!why || !dc) why += dc ? " This pick ranked highest among the options that passed all checks." :
+      " The outright win ranked highest among qualifying picks and passed the odds check.";
+    if (rival.wins && opponent) risk += ` ${opponent} won ${rival.wins} of the ${rival.total} games shown.`;
+  }
+  const verdict = rec.proposedBetVerdict?.category;
+  const label = rec.proposedBetLabel;
+  const straight = candidates.find(c => c.type === "Straight Win" && c.recommendation?.bet === team);
+  let comparison = verdict === "Agree" ? "You and the engine picked the same outcome." :
+    label ? `You picked ${label}. ${meaning}` : "No original selection was recorded.";
+  if (dc && verdict === "Compatible selection" && /home win|away win|^win\b/i.test(label)) {
+    comparison = `Your pick needs ${team} to win. A draw also wins the double chance.`;
+    if (straight && !straight.stakeEligible) comparison += ` The outright win was ruled out. ${rejection(straight)}`;
+  } else if (goals && verdict === "Different market") {
+    comparison = `You picked ${label}. This pick depends only on the total goals, even if the match ends level.`;
+  }
+  if (hero.stakeEligible && hero.riskLevel === "High")
+    risk += " The overall risk is too high for the ticket.";
+  if (hero.oddsTrapWarning?.isTrap)
+    risk += " The win odds look unusually long given the standings and form.";
+  const higher = other && other.recommendation.modelScore > hero.recommendation.modelScore;
+  if (higher) why += ` ${other.recommendation.bet} scored higher but was ruled out. ${rejection(other)}`;
+  return {title, meaning, sections: [
+    ["Why this pick?", why.trim()], ["How it compares with your pick", comparison],
+    ["What could go wrong?", risk], ["Supporting evidence", history(hero)],
+  ]};
+}

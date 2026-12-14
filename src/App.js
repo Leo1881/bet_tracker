@@ -1,3 +1,4 @@
+import {assessStandings} from "./services/standingsService";
 import {standingsIssue} from "./utils/sheet3Snapshot";
 import { prepareBetslipUpload } from "./utils/betslipUpload";
 import { evaluateFixtureRecommendations } from "./services/recommendationEngineService";
@@ -1013,8 +1014,13 @@ function App() {
         [bestBet, primary, secondary, tertiary].flatMap(card => card?.lossRuleNotes ?? []),
       )];
 
+      const table = assessStandings(bet);
       return {
         sourceRow: bet.id,
+        standingsContext: table.direction == null ? null : {
+          home: table.homePos, away: table.awayPos,
+          homeLead: Number(bet.AWAY_TEAM_POINTS_FROM_TOP) - Number(bet.HOME_TEAM_POINTS_FROM_TOP),
+        },
         effectiveForm: Object.fromEntries(Object.entries(bet).filter(([key]) => key.startsWith("LAST_"))),
         rank: index + 1,
         match: `${bet.HOME_TEAM} vs ${bet.AWAY_TEAM}`,
