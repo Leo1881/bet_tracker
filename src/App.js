@@ -1017,6 +1017,7 @@ function App() {
       const table = assessStandings(bet);
       return {
         sourceRow: bet.id,
+        winOdds: [bet.ODDS1, bet.ODDS2],
         standingsContext: table.direction == null ? null : {
           home: table.homePos, away: table.awayPos,
           homeLead: Number(bet.AWAY_TEAM_POINTS_FROM_TOP) - Number(bet.HOME_TEAM_POINTS_FROM_TOP),

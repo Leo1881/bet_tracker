@@ -100,7 +100,7 @@ export function explainPick(rec, hero, candidates) {
     comparison = `Your pick needs ${team} to win. A draw also wins the double chance.`;
     if (straight && !straight.stakeEligible) comparison += ` The outright win was ruled out. ${rejection(straight)}`;
   } else if (goals && verdict === "Different market") {
-    comparison = `You picked ${label}. This pick depends only on the total goals, even if the match ends level.`;
+    comparison = `You picked ${label}. The engine’s pick depends only on total goals, regardless of who wins.`;
   }
   if (hero.stakeEligible && hero.riskLevel === "High")
     risk += " The overall risk is too high for the ticket.";
@@ -112,4 +112,21 @@ export function explainPick(rec, hero, candidates) {
     ["Why this pick?", why.trim()], ["How it compares with your pick", comparison],
     ["What could go wrong?", risk], ["Supporting evidence", history(hero)],
   ]};
+}
+
+export function rankingNote(rec, hero, candidates) {
+  if (hero.rankingChange) return ["Ranking adjusted", hero.selectionReason];
+  if (!["12", "Under 4.5"].includes(hero.marketKey) || !rec.winOdds) return null;
+  const [home, away] = rec.winOdds.map(Number);
+  if (![home, away].every(n => Number.isFinite(n) && n > 1) || home === away)
+    return ["No clear favourite", "The win odds were missing, invalid or equal. The original pick stays first."];
+  const key = home < away ? "1X" : "X2";
+  const cover = candidates.find(card => card.marketKey === key);
+  if (!cover || cover.stakeEligible) return null;
+  const title = "Why wasn’t " + cover.recommendation.bet + " selected?";
+  const score = cover.recommendation.modelScore;
+  const minimum = cover.minimumScore ?? 70;
+  return [title, Number.isFinite(score) && score < minimum
+    ? "It scored " + score.toFixed(1) + ", below the minimum of " + minimum + " for " + key + "."
+    : rejection(cover)];
 }

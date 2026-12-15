@@ -3,7 +3,7 @@ import {isTicketReady, ticketReadinessReasons} from "../services/finalSelectionS
 import React from "react";
 import AiSecondOpinion from "./AiSecondOpinion";
 
-import {explainPick, formRecord} from "./pickExplanation";
+import {explainPick, formRecord, rankingNote} from "./pickExplanation";
 import "./recommendationCard.css";
 
 function FormSummary({name, record}) {
@@ -18,13 +18,21 @@ function FormSummary({name, record}) {
 
 const metric = v => v == null || !Number.isFinite(Number(v)) ? 'Unavailable' : Number(v).toFixed(1)+'%';
 
-const verdictColors = {
-  "Agree": "bg-green-500/15 border-green-500/30 text-green-300",
-  "Compatible selection": "bg-teal-500/15 border-teal-500/30 text-teal-300",
-  "Different market": "bg-sky-500/15 border-sky-500/30 text-sky-300",
-  "Disagree": "bg-rose-500/15 border-rose-500/30 text-rose-300",
-  "Avoid recommended": "bg-amber-500/15 border-amber-500/30 text-amber-300",
-};
+function Comparison({candidates, hero}) {
+  return <table className="pick-comparison">
+    <thead><tr><th>Market</th><th>Score</th><th>Status</th></tr></thead>
+    <tbody>{candidates.map((card, i) => {
+      const {bet, modelScore} = card.recommendation;
+      const chosen = card.type === hero?.type && bet === hero?.recommendation?.bet;
+      const status = chosen ? (isTicketReady(card) ? "Recommended" : "Review only")
+        : card.stakeEligible ? (isTicketReady(card) ? "Eligible" : "Review only")
+        : modelScore < (card.minimumScore ?? 70) ? "Below minimum" : "Rejected";
+      return <tr key={i} data-status={status}>
+        <td>{bet || card.type}</td><td>{Number.isFinite(modelScore) ? modelScore.toFixed(1) : "—"}</td><td>{status}</td>
+      </tr>;
+    })}</tbody>
+  </table>;
+}
 
 const FormLetters = ({ letters }) => {
   const list = Array.isArray(letters) ? letters : [];
@@ -276,20 +284,34 @@ function RecommendationGameCard({
   const ready = isTicketReady(hero);
   const score = hero?.recommendation?.modelScore ?? rec.confidence ?? hero?.recommendation?.confidence;
 
+  const [technical, setTechnical] = React.useState(false);
+  const verdict = rec.proposedBetVerdict;
+  const category = verdict?.category || (verdict ? (verdict.agrees ? "Agree" : "Disagree") : "");
+  const status = avoid ? "Avoid" : hero?.rankingChange ? "Ranking adjusted" : category;
+  const note = explanation && rankingNote(rec, hero, candidates);
+  const sections = explanation?.sections || [];
+  const evidence = sections.find(([title]) => title === "Supporting evidence")?.[1];
+  const label = rec.proposedBetLabel;
+  const team = /^(?:win\s*[–-]\s*)?home win$/i.test(label) ? rec.home_team
+    : /^(?:win\s*[–-]\s*)?away win$/i.test(label) ? rec.away_team : null;
+  const pick = team ? team + " to win" : label || "No pick recorded";
+  const comparison = sections[1]?.[1];
+  const prefix = "You picked " + label + ". ";
+  const detail = comparison?.startsWith(prefix) ? comparison.slice(prefix.length) : comparison;
+
   return (
     <article className={`pick-card border ${borderClass}`}>
       <header>
-        <div className="pick-meta">
-          <span>{[rec.country, rec.league, rec.date].filter(Boolean).join(" · ")}</span>
-          {(onTicket || ticketBadge) && <strong>✓ On ticket</strong>}
+        <div>
+          <div className="pick-meta">
+            {[rec.country, rec.league, rec.date].filter(Boolean).join(" · ")}
+            {(onTicket || ticketBadge) && <strong>✓ On ticket</strong>}
+          </div>
+          <h4>{rec.match}</h4>
         </div>
-        <h4>{rec.match}</h4>
-        {form && <div className="pick-forms">
-          <FormSummary name={rec.home_team || "Home"} record={formRecord(form,"home")} />
-          <FormSummary name={rec.away_team || "Away"} record={formRecord(form,"away")} />
-          {form.formSource === "previous_season" && <small>Previous season</small>}
-        </div>}
-        <div className="pick-badges">
+        {status && <span className="pick-status" data-verdict={status} title={verdict?.reason}>{status}</span>}
+      </header>
+      <div className="pick-badges">
             {sofaEnrich && (
               <span
                 className={`px-1.5 py-0.5 rounded text-[11px] border ${
@@ -395,48 +417,53 @@ function RecommendationGameCard({
                 Risk warnings
               </span>
             )}
-            {rec.proposedBetVerdict != null && (
-              <span
-                className={`px-1.5 py-0.5 rounded text-[11px] border ${
-                  verdictColors[rec.proposedBetVerdict.category ?? (rec.proposedBetVerdict.agrees ? "Agree" : "Disagree")]
-                }`}
-                title={rec.proposedBetVerdict.reason || ""}
-              >
-                You: {rec.proposedBetLabel || "—"} ·{" "}
-                {rec.proposedBetVerdict.category ?? (rec.proposedBetVerdict.agrees ? "Agree" : "Disagree")}
-              </span>
-            )}
-          {!rec.proposedBetVerdict && rec.proposedBetLabel && <span>Your pick · {rec.proposedBetLabel}</span>}
-        </div>
-      </header>
-      {explanation && <section className={`pick-banner ${avoid ? "skip" : ready ? "ready" : "review"}`}>
-        <div>
-          <small>{avoid ? "AVOID" : `${ready ? "Recommended" : "Review only · Not ticket eligible"} · ${hero.type}`}</small>
+      </div>
+      {explanation && <div className="pick-split">
+        <section className="pick-decision" data-state={avoid ? "skip" : ready ? "ready" : "review"}>
+          <h6>{avoid ? "Avoid" : ready ? "Engine recommendation" : "Review only · Not ticket eligible"}</h6>
           <h5>{explanation.title}</h5>
-          {hero.rankingChange && (
-            <p>Favourite or draw preferred over {hero.rankingChange.originalMarket === "12" ? "Home or Away (12)" : "Under 4.5"}.</p>
-          )}
-          {expanded && <p>{explanation.meaning}</p>}
-        </div>
-        {!avoid && <div className="pick-rating">
-          {hero.riskLevel && <strong>{hero.riskLevel} risk</strong>}
-          {Number.isFinite(score) && <span title="This score is not a win probability">Score {score.toFixed(1)}/100</span>}
-        </div>}
-      </section>}
-      {expanded && explanation && <div className="pick-reasons">
-        {explanation.sections.map(([title, body]) => <section key={title}>
-          <h6>{title}</h6><p>{body}</p>
-        </section>)}
-        {rec.performanceNote && <p>Your past bets in {rec.performanceNote.label} won {(rec.performanceNote.winRate * 100).toFixed(0)}% of the time across all markets.</p>}
-        {!avoid && <small>Model scores are not win probabilities. {hero.evidenceRisk && `Evidence risk · ${hero.evidenceRisk}`}</small>}
+          <p>{explanation.meaning}</p>
+          {!avoid && <div className="pick-metrics">
+            <div>Model score<strong>{Number.isFinite(score) ? score.toFixed(1) : "—"} <small>/ 100</small></strong></div>
+            <div>Overall risk<strong data-risk={hero.riskLevel}>{hero.riskLevel || "Unknown"}</strong></div>
+          </div>}
+          <h6>Your pick</h6>
+          <b>{pick}</b>
+          {category && category !== status && <p>{category}</p>}
+          {label && detail && detail !== explanation.meaning && <p>{detail}</p>}
+        </section>
+        <section className="pick-context">
+          {form && <div className="pick-forms">
+            <h6>{form.formSource === "previous_season" ? "Previous season form" : "Last five games"}</h6>
+            <FormSummary name={rec.home_team || "Home"} record={formRecord(form,"home")} />
+            <FormSummary name={rec.away_team || "Away"} record={formRecord(form,"away")} />
+          </div>}
+          <b>{avoid ? "Why skip it?" : "Why this pick?"}</b>
+          <p>{avoid ? sections[0][1] : evidence}</p>
+          {note && <div className="pick-note"><b>{note[0]}</b><p>{note[1]}</p></div>}
+          {!note && !avoid && <p>{sections[2][1]}</p>}
+        </section>
       </div>}
       <div className="pick-footer">
-        {expanded && <span>Recommended market odds: {rec.odds ?? "Not captured"}</span>}
+        <span>Scores are not win probabilities.</span>
         <button type="button" aria-expanded={!!expanded} onClick={() => onToggleExpanded(recKey)}>
-          {expanded ? "Hide explanation ↑" : avoid ? "Why skip this game? ↓" : "Why this pick? ↓"}
+          Compare picks {expanded ? "↑" : "↓"}
         </button>
-        {!aiResult && !aiLoading && <button type="button" onClick={() => onFetchAi(rec)}>AI opinion</button>}
+        <button type="button" aria-expanded={technical} onClick={() => setTechnical(!technical)}>
+          Technical details {technical ? "↑" : "↓"}
+        </button>
+        {!aiResult && !aiLoading && onFetchAi && <button type="button" onClick={() => onFetchAi(rec)}>AI opinion</button>}
       </div>
+      {expanded && <div className="pick-reasons">
+        <Comparison candidates={candidates} hero={hero} />
+        {explanation && !avoid && <>
+          {!hero.rankingChange && <p>{sections[0][1]}</p>}
+          {note && <p>{sections[2][1]}</p>}
+          {hero.evidenceRisk && <p>Evidence risk · {hero.evidenceRisk}</p>}
+        </>}
+        {rec.performanceNote && <p>Your past bets in {rec.performanceNote.label} won {(rec.performanceNote.winRate * 100).toFixed(0)}% of the time across all markets.</p>}
+        <p>Recommended market odds: {rec.odds ?? "Not captured"}</p>
+      </div>}
       <div className="bg-slate-900 text-white">
         {(aiResult || aiError || aiLoading) && (
           <AiSecondOpinion
@@ -447,9 +474,8 @@ function RecommendationGameCard({
           />
         )}
 
-        {expanded && (
-          <details className="space-y-3 p-4">
-            <summary className="cursor-pointer text-sm font-semibold">Technical details · {candidates.length} candidates</summary>
+        {technical && (
+          <section className="space-y-3 p-4">
             {sofaEnrich?.matched && <SofaEnrichPanel sofaEnrich={sofaEnrich} />}
             <div className="space-y-2">
               <h5 className="text-sm font-semibold text-white">All assessed candidates</h5>
@@ -537,7 +563,7 @@ function RecommendationGameCard({
                 {hero.oddsPerformance.message}
               </p>
             )}
-          </details>
+          </section>
         )}
       </div>
     </article>
