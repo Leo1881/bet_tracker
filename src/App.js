@@ -1036,6 +1036,11 @@ function App() {
         recentFormData: recentFormData,
         proposedBetVerdict: proposedBetVerdict,
         proposedBetLabel: proposedBetLabel,
+        proposedSelection: {
+          BET_TYPE: bet.BET_TYPE,
+          BET_SELECTION: bet.BET_SELECTION,
+          TEAM_INCLUDED: bet.TEAM_INCLUDED,
+        },
         leaguePerformance: leaguePerformance,
         countryPerformance: countryPerformance,
         performanceNote: performanceNote,

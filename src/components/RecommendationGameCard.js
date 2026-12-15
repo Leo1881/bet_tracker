@@ -288,7 +288,7 @@ function RecommendationGameCard({
   const verdict = rec.proposedBetVerdict;
   const category = verdict?.category || (verdict ? (verdict.agrees ? "Agree" : "Disagree") : "");
   const status = avoid ? "Avoid" : hero?.rankingChange ? "Ranking adjusted" : category;
-  const note = explanation && rankingNote(rec, hero, candidates);
+  const note = avoid ? explanation?.coverNote : explanation && rankingNote(rec, hero, candidates);
   const sections = explanation?.sections || [];
   const evidence = sections.find(([title]) => title === "Supporting evidence")?.[1];
   const label = rec.proposedBetLabel;
@@ -429,7 +429,7 @@ function RecommendationGameCard({
           </div>}
           <h6>Your pick</h6>
           <b>{pick}</b>
-          {category && category !== status && <p>{category}</p>}
+          {!avoid && category && category !== status && <p>{category}</p>}
           {label && detail && detail !== explanation.meaning && <p>{detail}</p>}
         </section>
         <section className="pick-context">

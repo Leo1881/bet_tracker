@@ -75,3 +75,22 @@ test("explains retained totals and exposes the comparison without opening diagno
   expect(screen.getByRole("cell",{name:"Below minimum"})).toBeVisible();
   expect(screen.queryByText("All assessed candidates")).toBeNull();
 });
+
+test("avoid explains the selected away win and same-team cover before unrelated candidates", () => {
+  const rejected = (type, teamForBet, modelScore) => ({
+    type, teamForBet, stakeEligible:false, minimumScore:70,
+    recommendation:{bet:teamForBet + (type === "Double Chance" ? " or Draw" : ""), modelScore},
+    eligibilityReasons:["Model score below minimum (70)"],
+  });
+  const rec = {match:"Sable vs Stade Rennais FC", home_team:"Sable", away_team:"Stade Rennais FC",
+    proposedBetLabel:"Win – Away Win", proposedBetVerdict:{category:"Avoid recommended"},
+    proposedSelection:{BET_TYPE:"Win", BET_SELECTION:"Away Win", TEAM_INCLUDED:"Stade Rennais FC"},
+    bestBet:{type:"None", recommendation:{bet:"AVOID"}},
+    candidates:[rejected("Double Chance","Sable",67.6), rejected("Double Chance","Stade Rennais FC",48.75),
+      rejected("Straight Win","Stade Rennais FC",19.16)]};
+  render(<RecommendationGameCard rec={rec} />);
+  expect(screen.getByText(/Stade Rennais FC to win was ruled out.*19.2.*70/)).toBeVisible();
+  expect(screen.getByText("Stade Rennais FC or Draw")).toBeVisible();
+  expect(screen.getByText(/48.8, below the minimum/)).toBeVisible();
+  expect(screen.queryByText(/Sable or Draw/)).toBeNull();
+});

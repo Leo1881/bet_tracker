@@ -21,10 +21,25 @@ test("explains why a higher-scoring alternative failed", () => {
   const alternative = {recommendation:{bet:"OVER 1.5", modelScore:79}, stakeEligible:false,
     eligibilityReasons:["Historical Wilson lower bound is below 60%"]};
   expect(explain("Double Chance","Alpha or Draw",[alternative]).sections[0][1]).toContain("OVER 1.5 scored higher");
-  expect(explain("None","AVOID",[alternative]).sections[0][1]).toContain("too uncertain");
+  expect(explain("None","AVOID",[alternative]).sections[0][1]).toContain("No separate rejection reason");
 });
 
 test("absent form is never presented as an unbeaten run", () => {
   expect(formRecord(null,"away").total).toBe(0);
   expect(explain("Double Chance","Beta or Draw").sections[0][1]).not.toContain("unbeaten");
+});
+
+test.each([
+  ["Double Chance", "X 2", "Beta or Draw"],
+  ["Over/Under", "Under 4.5", "UNDER 4.5"],
+  ["Win", "Home Win", "Alpha to win"],
+  ["Win", "Draw", "No separate rejection reason"],
+])("AVOID matches %s / %s without using the first rejection", (BET_TYPE, BET_SELECTION, expected) => {
+  const candidates = [["Double Chance","Alpha or Draw"],["Double Chance","Beta or Draw"],
+    ["Straight Win","Alpha"],["Over/Under","UNDER 4.5"]].map(([type,bet]) =>
+      ({type, stakeEligible:false, recommendation:{bet,modelScore:62}}));
+  const result = explainPick({...fixture, proposedSelection:{BET_TYPE,BET_SELECTION}},
+    {recommendation:{bet:"AVOID"}}, candidates);
+  expect(result.sections[0][1]).toContain(expected);
+  expect(result.sections[0][1]).not.toContain("Alpha or Draw");
 });

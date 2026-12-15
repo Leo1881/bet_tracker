@@ -1,3 +1,6 @@
+import {getProposedBetVerdict} from "../services/proposedBetVerdictService";
+import {teamsMatch} from "../utils/teamNameUtils";
+
 export function formRecord(form, side) {
   const [wins, draws, losses] = ["Wins", "Draws", "Losses"].map(key => Number(form?.[side + key] ?? 0));
   return {wins, draws, losses, total: wins + draws + losses};
@@ -33,22 +36,65 @@ function history(card) {
   return sample + (n < 20 ? " That’s a small sample." : "") + caution;
 }
 
+function explainRejection(card) {
+  const score = card.recommendation.modelScore;
+  const minimum = card.minimumScore ?? 70;
+  const reasons = card.eligibilityReasons || [];
+  const messages = [];
+  if (Number.isFinite(score)) {
+    messages.push(score < minimum
+      ? `It scored ${score.toFixed(1)}, below the minimum of ${minimum}.`
+      : `It scored ${score.toFixed(1)} out of 100.`);
+  }
+  const otherReasons = reasons.filter(reason => !/model score below/i.test(reason));
+  if (otherReasons.length || card.marketReasons?.length || !messages.length || score >= minimum) {
+    const minimumSample = card.marketReasons?.find(item => item.id === "historical-minimum");
+    if (minimumSample?.reason) {
+      messages.push(minimumSample.reason + ".");
+    } else if (/fewer than three historical fixtures/i.test(otherReasons.join(" ")) &&
+        !card.marketReasons?.some(item => item.id === "upstream-avoid")) {
+      messages.push("There were fewer than three past games to assess this pick.");
+    } else {
+      messages.push(rejection({...card, eligibilityReasons: otherReasons}));
+    }
+  }
+  return messages.join(" ");
+}
+
+function explainAvoid(rec, candidates) {
+  const [type, selection] = (rec.proposedBetLabel || "").split(" – ");
+  const bet = {...(rec.proposedSelection || {BET_TYPE:type, BET_SELECTION:selection})};
+  const compact = String(bet.BET_SELECTION || "").replace(/\s/g, "");
+  if (/^(1x|x1|2x|x2|12)$/i.test(compact)) bet.BET_SELECTION = compact;
+  const draw = /^(draw|x)$/i.test(String(bet.BET_SELECTION || "").trim());
+  const matches = draw ? [] : candidates.filter(card =>
+    !card.stakeEligible && card.recommendation?.bet &&
+    getProposedBetVerdict(bet, card, rec.home_team, rec.away_team, teamsMatch)?.category === "Agree"
+  );
+  const chosen = matches.length === 1 ? matches[0] : null;
+  const straight = chosen?.type === "Straight Win";
+  const team = chosen?.teamForBet || chosen?.recommendation.bet;
+  const cover = straight && candidates.find(card => card.type === "Double Chance" &&
+    !card.stakeEligible && card.teamForBet === team);
+  const name = straight ? team + " to win" : chosen?.recommendation.bet;
+  const reason = chosen ? name + " was ruled out. " + explainRejection(chosen)
+    : "No market passed all checks. No separate rejection reason is available for your exact selection.";
+  return {
+    title: "Skip this fixture",
+    meaning: "No market passed all the checks.",
+    coverNote: cover ? [cover.recommendation.bet, explainRejection(cover)] : null,
+    sections: [
+      ["Why skip it?", reason],
+      ["Your selection", "Skipping this fixture doesn’t predict a loss."],
+      ["Supporting evidence", chosen ? history(chosen) : "No matching market was recorded."],
+    ],
+  };
+}
+
 export function explainPick(rec, hero, candidates) {
   const pick = hero.recommendation.bet;
+  if (pick === "AVOID") return explainAvoid(rec, candidates);
   const other = candidates.find(c => !c.stakeEligible && c.recommendation?.bet && c.recommendation.bet !== pick);
-  if (pick === "AVOID") {
-    return {
-      title: "Skip this fixture",
-      meaning: "No market passed all the checks.",
-      sections: [
-        ["Why skip it?", other ? `${other.recommendation.bet} was ruled out. ${rejection(other)}` :
-          "The engine couldn’t identify a qualifying selection."],
-        ["Your selection", rec.proposedBetLabel ? `${rec.proposedBetLabel} didn’t receive a recommendation. This doesn’t predict a loss.` :
-          "There is no pick to add to the ticket."],
-        ["Supporting evidence", other ? `For ${other.recommendation.bet} — ${history(other)}` : "No alternative was recorded."],
-      ],
-    };
-  }
   const team = hero.teamForBet || pick.replace(/ or draw$/i, "");
   const home = team === rec.home_team;
   const opponent = home ? rec.away_team : rec.home_team;
