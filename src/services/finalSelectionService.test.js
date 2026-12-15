@@ -121,3 +121,40 @@ test("primary cross-competition and one-sided totals remain distinct risk factor
   expect(card).toMatchObject({stakeEligible: true, evidenceRisk: "High", riskLevel: "High"});
   expect(isTicketReady(card)).toBe(false);
 });
+
+describe("favourite or draw ranking", () => {
+  const odds = {ODDS1: "1.25", ODDS2: "7.5"};
+  const card = (marketKey, score, stakeEligible = true) => ({
+    marketKey, stakeEligible, adjustedScore: score,
+    teamForBet: marketKey === "1X" ? "A" : "B",
+    recommendation: {bet: marketKey, confidence: score, modelScore: score},
+  });
+
+  test.each(["Under 4.5", "12"])("promotes eligible home cover over %s and keeps original second", key => {
+    const cards = [card(key, 90), card("Over 1.5", 84), card("1X", 75)];
+    const {best, ranked} = selectBest(cards, odds);
+    expect(ranked.map(c => c.marketKey)).toEqual(["1X", key, "Over 1.5"]);
+    expect(best).toEqual(ranked[0]);
+    expect(best.rankingChange).toMatchObject({originalMarket: key, originalScore: 90, promotedFrom: 3});
+    expect(best.recommendation.modelScore).toBe(75);
+    expect(cards[0]).toBe(ranked[1]);
+    expect(cards[2].rankingChange).toBeUndefined();
+  });
+
+  test("away favourite uses X2 and retains its ticket restrictions", () => {
+    const away = {...card("X2", 80), riskLevel: "High"};
+    const {best} = selectBest([card("12", 91), away], {ODDS1: 5, ODDS2: 1.4});
+    expect(best.marketKey).toBe("X2");
+    expect(isTicketReady(best)).toBe(false);
+  });
+
+  test.each([{}, {ODDS1: 2, ODDS2: 2}, {ODDS1: 1, ODDS2: 3}, {ODDS1: 2, ODDS2: "bad"}])(
+    "no clear favourite keeps the original pick with %j", prices => {
+      expect(selectBest([card("12", 90), card("1X", 80)], prices).best.marketKey).toBe("12");
+    });
+  test("never promotes rejected or underdog cover, or overrides unrelated winners", () => {
+    const other = [card("X2", 80), card("1X", 77, false)];
+    expect(selectBest([card("Under 4.5", 91), ...other], odds).best.marketKey).toBe("Under 4.5");
+    expect(selectBest([card("Over 1.5", 90), card("1X", 75)], odds).best.marketKey).toBe("Over 1.5");
+  });
+});

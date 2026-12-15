@@ -93,9 +93,35 @@ export function assessCandidate(option,bet,form={},blacklisted=false,config=sele
  const riskLevel=outcomeRisk==="High"||evidenceRisk==="High"?"High":outcomeRisk==="Medium"||evidenceRisk==="Medium"?"Medium":"Low";
  return {...option,marketKey:key,minimumScore,recommendation:{...r,confidence:score,scoreEvidence,opponentEvidence:opponent},riskLevel,evidenceRisk,evidenceFactors,outcomeRisk,adjustedScore:eligible?score:0,bestBetScore:eligible?score:0,stakeEligible:eligible,marketReasons,selectionRejections:reasons,informationalWarnings,rejectionDetails,eligibilityReasons:rejectionDetails.map(item=>item.reason),lossRuleNotes:warnings,oddsTrapWarning:trap,actualMarketOdds:option.type==="Straight Win"?price:null};
 }
-export function selectBest(cards){
+export function selectBest(cards, bet = {}){
  const ranked=[...cards].sort((a,b)=>Number(b.stakeEligible)-Number(a.stakeEligible)||b.adjustedScore-a.adjustedScore||b.recommendation.modelScore-a.recommendation.modelScore);
  const chosen=ranked.find(c=>c.stakeEligible);
+ // Reorder only after all market and selection checks. Ticket checks stay independent.
+ if (chosen && ["12", "Under 4.5"].includes(chosen.marketKey)) {
+   const home = validOdds(bet.ODDS1);
+   const away = validOdds(bet.ODDS2);
+   if (home !== null && away !== null && home !== away) {
+     const favourite = home < away ? "1X" : "X2";
+     const index = ranked.findIndex(card => card.stakeEligible && card.marketKey === favourite);
+     if (index > 0) {
+       const promoted = ranked.splice(index, 1)[0];
+       const rankingChange = {
+         rule: "favourite-or-draw",
+         originalMarket: chosen.marketKey,
+         originalPick: chosen.recommendation.bet,
+         originalScore: chosen.recommendation.modelScore,
+         promotedFrom: index + 1,
+         promotedMarket: favourite,
+         promotedPick: promoted.recommendation.bet,
+       };
+       const original = chosen.marketKey === "12" ? "Home or Away (12)" : "Under 4.5";
+       const selectionReason = `${original} ranked first on score. The engine preferred ${promoted.teamForBet} or Draw because ${promoted.teamForBet} had the shorter win odds and this option passed the selection checks.`;
+       const best = {...promoted, rankingChange, selectionReason};
+       ranked.unshift(best);
+       return {ranked, best};
+     }
+   }
+ }
  const best=chosen?{...chosen,selectionReason:"Highest model score among eligible candidates"}:{type:"None",riskLevel:"High",stakeEligible:false,adjustedScore:0,recommendation:{bet:"AVOID",confidence:0,estimatedProbability:null,reasoning:"No candidate satisfies eligibility rules"},eligibilityReasons:["No eligible market"],lossRuleNotes:[]};
  return {ranked,best};
 }

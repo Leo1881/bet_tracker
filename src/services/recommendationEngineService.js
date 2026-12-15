@@ -265,7 +265,7 @@ export function evaluateFixtureRecommendations(history, bet, isTeamBlacklisted =
     } : option.recommendation;
     return assessCandidate({...option, recommendation, teamForBet}, bet, recentFormData, blacklisted);
   });
-  const {ranked, best} = selectBest(candidates);
+  const {ranked, best} = selectBest(candidates, bet);
   return {ranked, best, earlySeasonInfo, recentFormData,
     straightWinRecommendation, doubleChanceRecommendation, doubleChance12Recommendation, overUnderRecommendation};
 }

@@ -413,6 +413,9 @@ function RecommendationGameCard({
         <div>
           <small>{avoid ? "AVOID" : `${ready ? "Recommended" : "Review only · Not ticket eligible"} · ${hero.type}`}</small>
           <h5>{explanation.title}</h5>
+          {hero.rankingChange && (
+            <p>Favourite or draw preferred over {hero.rankingChange.originalMarket === "12" ? "Home or Away (12)" : "Under 4.5"}.</p>
+          )}
           {expanded && <p>{explanation.meaning}</p>}
         </div>
         {!avoid && <div className="pick-rating">

@@ -1442,6 +1442,7 @@ function App() {
               effectiveForm: full.effectiveForm,
               recentForm: full.recentFormData,
               candidates: full.candidates,
+              rankingChange: full.bestBet?.rankingChange ?? null,
               blacklist: full.blacklistWarning,
               upstream: result.recommendation,
             },
@@ -1493,7 +1494,7 @@ function App() {
             risk_classification: full.bestBet?.riskLevel,
             evidence_classification: full.bestBet?.evidenceRisk,
             score_evidence: full.bestBet?.recommendation?.scoreEvidence,
-            engine_version: "recommendation-v2@a6225f4",
+            engine_version: "recommendation-v3@favourite-draw",
             loss_rules_applied: (full.lossRuleNotes || []).length > 0,
           };
         })

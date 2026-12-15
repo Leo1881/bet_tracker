@@ -123,3 +123,13 @@ test("BV02: the model returns exactly zero at the Wilson zero-hit boundary", () 
   expect(recommendation.opponentEvidence.support).toBe(0);
   expect(recommendation.modelScore).toBe(0);
 });
+
+test.each([[false, "12"], [true, "Under 4.5"]])("favourite cover becomes primary in the live ranking (draw %s)", (draw, original) => {
+  const rows = twenty.map((row, i) => i === 0 ? result(1, "A", "C", 0, 1)
+    : draw && i === 1 ? result(2, "A", "C", 2, 2) : row);
+  const {best, ranked} = evaluate(rows, {...fixture, ODDS1: 1.5, ODDS2: 5});
+  expect(best.marketKey).toBe("1X");
+  expect(best.rankingChange?.originalMarket).toBe(original);
+  expect(ranked.filter(card => card.stakeEligible).slice(0, 2).map(card => card.marketKey))
+    .toEqual(["1X", original]);
+});

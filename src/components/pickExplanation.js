@@ -86,7 +86,8 @@ export function explainPick(rec, hero, candidates) {
       const difference = lead ? `${gap} point${gap === 1 ? "" : "s"} ${lead > 0 ? "ahead of" : "behind"}` : "level on points with";
       why += ` ${team} sit ${difference} ${opponent}.`;
     }
-    if (!why || !dc) why += dc ? " This pick ranked highest among the options that passed all checks." :
+    if (hero.rankingChange) why = hero.selectionReason + (why ? " " + why : "");
+    else if (!why || !dc) why += dc ? " This pick ranked highest among the options that passed all checks." :
       " The outright win ranked highest among qualifying picks and passed the odds check.";
     if (rival.wins && opponent) risk += ` ${opponent} won ${rival.wins} of the ${rival.total} games shown.`;
   }
