@@ -21,11 +21,13 @@ export function cupReview(bet, candidate) {
       ![other, Number(bet.ODDSX)].every(price => Number.isFinite(price) && price > odds)) return null;
 
   const original = candidate.confidence;
-  const recent = candidate.components[1];
+  // Straight wins use modelComponents and have no venue fallback penalty.
+  const recent = (candidate.modelComponents ?? candidate.components)[1];
+  const formWeight = (candidate.modelWeights ?? candidate.weights)[1];
   const formShare = gap * 0.125;
   const tierScore = 50 + 10 * gap;
   const adjustment = recent == null ? 0 :
-    (tierScore - recent) * formShare * candidate.weights[1] * candidate.fallbackMultiplier;
+    (tierScore - recent) * formShare * formWeight * (candidate.fallbackMultiplier ?? 1);
   const adjusted = (original + adjustment + cupReference) / 2;
   return {home, away, gap, odds, original, adjustment, cupReference, adjusted};
 }

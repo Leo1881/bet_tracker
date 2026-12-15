@@ -138,17 +138,30 @@ const cupFixture = {...fixture, TOTAL_TEAMS_IN_LEAGUE:"Cup", HOME_LEAGUE_TIER:"1
   AWAY_LEAGUE_TIER:"3", ODDS1:1.2, ODDSX:6, ODDS2:12};
 const cupHistory = [result(1), result(2), result(3), result(4), result(5,"A","C",0,1)];
 
-test("cup review preserves minimum history, upstream exclusions and existing winners", () => {
+test("cup review preserves minimum history and upstream exclusions", () => {
   const short = evaluate(cupHistory.slice(0,2), cupFixture);
   expect(short.ranked.find(c => c.marketKey === "1X").stakeEligible).toBe(false);
   expect(evaluate(cupHistory,{...cupFixture,recommendation:"Avoid"}).best.type).toBe("None");
-  expect(evaluate(twenty,cupFixture)).toEqual(evaluate(twenty,{...cupFixture,HOME_LEAGUE_TIER:null}));
+  expect(short.ranked.some(c => c.recommendation.cupReview?.applied)).toBe(false);
 });
 
-test("strong domestic cup review is limited to the favourite's double chance", () => {
+test("both favourite markets receive tier scores even with an eligible winner", () => {
+  const baseline = evaluate(twenty,{...cupFixture,HOME_LEAGUE_TIER:null});
+  expect(baseline.best.stakeEligible).toBe(true);
+  const {ranked} = evaluate(twenty,cupFixture);
+  const reviewed = ranked.filter(c => c.recommendation.cupReview?.applied);
+  expect(reviewed.map(c => c.marketKey).sort()).toEqual(["1X","SW"]);
+  for (const card of reviewed) {
+    const prior = baseline.ranked.find(c => c.type === card.type && c.teamForBet === "A");
+    expect(card.recommendation.cupReview.original).toBe(prior.recommendation.modelScore);
+    expect(card.recommendation.modelScore).toBeCloseTo((prior.recommendation.modelScore + 92) / 2);
+  }
+});
+
+test("strong domestic cup review respects competition, tiers and odds", () => {
   const run = changes => evaluate(cupHistory,{...cupFixture,...changes});
   expect(run({HOME_LEAGUE_TIER:null}).best.type).toBe("None");
-  expect(run({}).best).toMatchObject({marketKey:"1X",recommendation:{cupReview:{applied:true}}});
+  expect(run({}).best).toMatchObject({stakeEligible:true,recommendation:{cupReview:{applied:true}}});
   for (const changes of [{ODDS1:1.21},{AWAY_LEAGUE_TIER:2},{COUNTRY:"International"},
     {LEAGUE:"Premier League"},{LEAGUE:"World Cup"},{TOTAL_TEAMS_IN_LEAGUE:20},
     {HOME_LEAGUE_TIER:4},{AWAY_LEAGUE_TIER:"?"}]) {

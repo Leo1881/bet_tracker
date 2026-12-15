@@ -264,24 +264,18 @@ export function evaluateFixtureRecommendations(history, bet, isTeamBlacklisted =
       ...option.recommendation, eligible: false, reason: bet.recommendation, selectionReason: bet.recommendation,
       marketReasons: [{id: "upstream-avoid", reason: bet.recommendation}],
     } : option.recommendation;
-    return assessCandidate({...option, recommendation, teamForBet}, bet, recentFormData, blacklisted);
+    const card = assessCandidate({...option, recommendation, teamForBet}, bet, recentFormData, blacklisted);
+    if (blocked || !["Straight Win", "Double Chance"].includes(option.type)) return card;
+
+    // Re-score both markets independently before final ranking. Preserve non-score exclusions.
+    const review = cupReview(bet, recommendation);
+    if (!review) return card;
+    const applied = !card.marketReasons.length &&
+      card.selectionRejections.every(reason => reason.id === "model-score");
+    const reviewed = {...recommendation, cupReview: {...review, applied}};
+    if (applied) reviewed.confidence = review.adjusted;
+    return assessCandidate({...option, recommendation: reviewed, teamForBet}, bet, recentFormData, blacklisted);
   });
-  // A second pass can only reconsider the existing favourite-or-draw candidate.
-  // Keep its original market ranking and every non-score rejection.
-  if (!blocked && !candidates.some(card => card.stakeEligible)) {
-    options.forEach((option, index) => {
-      if (option.type !== "Double Chance") return;
-      const review = cupReview(bet, option.recommendation);
-      if (!review) return;
-      const card = candidates[index];
-      const canAdjust = !card.marketReasons.length &&
-        card.selectionRejections.every(reason => reason.id === "model-score");
-      const recommendation = {...option.recommendation, cupReview: {...review, applied: canAdjust}};
-      if (canAdjust) recommendation.confidence = review.adjusted;
-      candidates[index] = assessCandidate({...option, recommendation}, bet, recentFormData,
-        isTeamBlacklisted(option.teamForBet));
-    });
-  }
   const {ranked, best} = selectBest(candidates, bet);
   return {ranked, best, earlySeasonInfo, recentFormData,
     straightWinRecommendation, doubleChanceRecommendation, doubleChance12Recommendation, overUnderRecommendation};
