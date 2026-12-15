@@ -1493,7 +1493,7 @@ function App() {
             risk_classification: full.bestBet?.riskLevel,
             evidence_classification: full.bestBet?.evidenceRisk,
             score_evidence: full.bestBet?.recommendation?.scoreEvidence,
-            engine_version: "recommendation-v3@favourite-draw",
+            engine_version: "recommendation-v3@cup-tier-strong",
             loss_rules_applied: (full.lossRuleNotes || []).length > 0,
           };
         })

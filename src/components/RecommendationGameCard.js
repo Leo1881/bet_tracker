@@ -277,6 +277,8 @@ function RecommendationGameCard({
 }) {
   const hero = rec.bestBet || rec.primary;
   const candidates = rec.candidates || [rec.primary,rec.secondary,rec.tertiary].filter(Boolean);
+  const reviewed = candidates.find(card => card.recommendation?.cupReview);
+  const review = reviewed?.recommendation.cupReview;
   const form = rec.recentFormData;
   const show = hero?.recommendation?.bet && (!filterTicketReady || isTicketReady(hero));
   const explanation = show ? explainPick(rec, hero, candidates) : null;
@@ -440,6 +442,15 @@ function RecommendationGameCard({
           </div>}
           <b>{avoid ? "Why skip it?" : "Why this pick?"}</b>
           <p>{avoid ? sections[0][1] : evidence}</p>
+          {review && <div className="pick-note">
+            <b>Domestic cup · Tier {review.home} vs Tier {review.away}</b>
+            <p>{reviewed.teamForBet} play {review.gap} divisions higher.
+              {review.applied
+                ? ` The experimental cup adjustment moved their double chance score from ${review.original.toFixed(1)} to ${review.adjusted.toFixed(1)}.`
+                : reviewed.recommendation.totalBets < 3
+                  ? " Fewer than three qualifying matches. The tier gap alone cannot justify a pick."
+                  : " The double chance pick failed another check, so its score stayed unchanged."}</p>
+          </div>}
           {note && <div className="pick-note"><b>{note[0]}</b><p>{note[1]}</p></div>}
           {!note && !avoid && <p>{sections[2][1]}</p>}
         </section>

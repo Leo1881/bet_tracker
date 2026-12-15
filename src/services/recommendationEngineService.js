@@ -1,3 +1,4 @@
+import { cupReview } from "./cupTierService";
 import {normalizeFixtureDate} from "../utils/fixtureDate";
 import { contextualScore } from "./recentFormService";
 import { getStraightWinHistory, opponentHistorySupport } from "./straightWinHistoryService";
@@ -265,6 +266,22 @@ export function evaluateFixtureRecommendations(history, bet, isTeamBlacklisted =
     } : option.recommendation;
     return assessCandidate({...option, recommendation, teamForBet}, bet, recentFormData, blacklisted);
   });
+  // A second pass can only reconsider the existing favourite-or-draw candidate.
+  // Keep its original market ranking and every non-score rejection.
+  if (!blocked && !candidates.some(card => card.stakeEligible)) {
+    options.forEach((option, index) => {
+      if (option.type !== "Double Chance") return;
+      const review = cupReview(bet, option.recommendation);
+      if (!review) return;
+      const card = candidates[index];
+      const canAdjust = !card.marketReasons.length &&
+        card.selectionRejections.every(reason => reason.id === "model-score");
+      const recommendation = {...option.recommendation, cupReview: {...review, applied: canAdjust}};
+      if (canAdjust) recommendation.confidence = review.adjusted;
+      candidates[index] = assessCandidate({...option, recommendation}, bet, recentFormData,
+        isTeamBlacklisted(option.teamForBet));
+    });
+  }
   const {ranked, best} = selectBest(candidates, bet);
   return {ranked, best, earlySeasonInfo, recentFormData,
     straightWinRecommendation, doubleChanceRecommendation, doubleChance12Recommendation, overUnderRecommendation};
