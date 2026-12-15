@@ -1,13 +1,13 @@
 .pick-card {
   container-type:inline-size;
-  background:#19263d;
+  background:transparent;
   color:#f4f7ff;
   font-size:15px;
   line-height:1.45;
   border-radius:16px;
   overflow:hidden;
   overflow-wrap:anywhere;
-  --rule:1px solid #354560;
+  --rule:1px solid var(--tracker-border, #ffffff26);
   --muted:#b4c4da;
   --mint:#71e5be;
   --gold:#ffce80;
@@ -29,7 +29,7 @@
 .pick-badges:not(:empty) {padding:8px 24px;border-bottom:var(--rule)}
 .pick-split {display:grid;grid-template-columns:41% 59%}
 .pick-split>section,.pick-reasons {padding:20px 24px;min-width:0}
-.pick-decision {background:#132137;border-right:var(--rule)}
+.pick-decision {border-right:var(--rule)}
 .pick-card h6 {color:var(--muted);font-size:12px;letter-spacing:1.3px;text-transform:uppercase;font-weight:700;margin-bottom:6px}
 .pick-decision h5 {font-size:26px;font-weight:700;line-height:1.2;color:var(--gold)}
 .pick-decision[data-state=ready] :is(h5,h6:first-child),.pick-comparison tr[data-status=Recommended],.pick-metrics [data-risk=Low] {color:var(--mint)}

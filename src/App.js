@@ -146,7 +146,6 @@ function App() {
     handleSort,
     handleBlacklistSort,
     handleSlipsSort,
-    handleAnalysisSort,
     handleTeamNotesSort,
   } = useSorting(
     {
@@ -166,11 +165,6 @@ function App() {
       setScoringSortConfig,
     },
   );
-
-  // Local wrapper for getSortedData
-  const getSortedAnalysisResultsLocal = () => {
-    return getSortedAnalysisResults(analysisResults, analysisSortConfig);
-  };
 
   const getSortedSlipsDataLocal = () => {
     const slipsData = getBetSlips();
@@ -1261,7 +1255,6 @@ function App() {
   const {
     getSortedData,
     getSortedBlacklistData,
-    getSortedAnalysisResults,
     getSortedSlipsData,
     getSortedTeamNotesData,
   } = useDataProcessing(bets, filters);
@@ -2442,31 +2435,6 @@ function App() {
     };
   };
 
-  const getTeamNotesForTeam = (teamName, country, league) => {
-    debugLog("Looking for team notes for:", { teamName, country, league });
-    debugLog("Available team notes:", teamNotes);
-
-    const filteredNotes = teamNotes.filter((note) => {
-      const matches =
-        note.TEAM_NAME === teamName &&
-        note.COUNTRY === country &&
-        note.LEAGUE === league;
-      debugLog("Checking note:", note.TEAM_NAME, "vs", teamName, "=", matches);
-      return matches;
-    });
-
-    debugLog("Found team notes:", filteredNotes);
-    return filteredNotes;
-  };
-
-  const isTeamInTop40 = (teamName) => {
-    const topTeams = getTopTeams();
-    const idx = topTeams.findIndex(
-      (team) => team.teamName.toLowerCase() === teamName?.toLowerCase(),
-    );
-    return idx >= 0 && idx < 60;
-  };
-
   const getTop40Ranking = (teamName) => {
     const topTeams = getTopTeams();
     const idx = topTeams.findIndex(
@@ -2476,78 +2444,9 @@ function App() {
     return idx + 1;
   };
 
-  const getPositionBadge = (position) => {
-    if (!position) return null;
-
-    switch (position) {
-      case "Top":
-        return { text: "🥇 Top", color: "text-green-400" };
-      case "Mid":
-        return { text: "🥈 Mid", color: "text-yellow-400" };
-      case "Bottom":
-        return { text: "🥉 Bottom", color: "text-red-400" };
-      case "Cup":
-        return { text: "🏆 Cup", color: "text-purple-400" };
-      default:
-        return null;
-    }
-  };
-
   // eslint-disable-next-line no-unused-vars
   const getDeduplicatedNewBets = (newBets) => {
     return getDeduplicatedNewBetsService(newBets);
-  };
-
-  const getBetTypeAnalyticsForTeam = (teamName, country, league) => {
-    const deduplicatedBets = getDeduplicatedBetsForAnalysis;
-
-    // Filter bets for the specific team in the exact country + league combination
-    const teamBets = deduplicatedBets.filter(
-      (bet) =>
-        bet.TEAM_INCLUDED === teamName &&
-        bet.COUNTRY === country &&
-        bet.LEAGUE === league,
-    );
-
-    if (teamBets.length === 0) return null;
-
-    // Group by bet type
-    const betTypeGroups = {};
-
-    teamBets.forEach((bet) => {
-      const betType = bet.BET_TYPE || "Unknown";
-      const result = bet.RESULT?.toLowerCase() || "";
-      const isWin = result.includes("win");
-      const isLoss = result.includes("loss");
-
-      if (!betTypeGroups[betType]) {
-        betTypeGroups[betType] = {
-          betType,
-          wins: 0,
-          losses: 0,
-          total: 0,
-        };
-      }
-
-      betTypeGroups[betType].total++;
-      if (isWin) betTypeGroups[betType].wins++;
-      if (isLoss) betTypeGroups[betType].losses++;
-    });
-
-    // Calculate win rates and sort by performance
-    const analytics = Object.values(betTypeGroups)
-      .filter((group) => group.total >= 2) // Only include bet types with 2+ bets
-      .map((group) => ({
-        betType: group.betType,
-        wins: group.wins,
-        losses: group.losses,
-        total: group.total,
-        winRate:
-          group.total > 0 ? ((group.wins / group.total) * 100).toFixed(1) : 0,
-      }))
-      .sort((a, b) => parseFloat(b.winRate) - parseFloat(a.winRate));
-
-    return analytics;
   };
 
   const getProcessedDailyGames = () => {
@@ -2781,16 +2680,6 @@ function App() {
                   isSavingBetslip={isSavingBetslip}
                   uploadStatus={uploadStatus}
                   analysisResults={analysisResults}
-                  handleAnalysisSort={handleAnalysisSort}
-                  analysisSortConfig={analysisSortConfig}
-                  getSortedAnalysisResults={getSortedAnalysisResultsLocal}
-                  formatDate={formatDateString}
-                  getStatusColor={getStatusColorClass}
-                  getPositionBadge={getPositionBadge}
-                  isTeamInTop40={isTeamInTop40}
-                  getTop40Ranking={getTop40Ranking}
-                  getBetTypeAnalyticsForTeam={getBetTypeAnalyticsForTeam}
-                  getTeamNotesForTeam={getTeamNotesForTeam}
                 />
               )}
             />

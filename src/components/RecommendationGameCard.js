@@ -464,7 +464,7 @@ function RecommendationGameCard({
         {rec.performanceNote && <p>Your past bets in {rec.performanceNote.label} won {(rec.performanceNote.winRate * 100).toFixed(0)}% of the time across all markets.</p>}
         <p>Recommended market odds: {rec.odds ?? "Not captured"}</p>
       </div>}
-      <div className="bg-slate-900 text-white">
+      <div className="text-white">
         {(aiResult || aiError || aiLoading) && (
           <AiSecondOpinion
             result={aiResult}
