@@ -1,16 +1,12 @@
+import {confirmedResult, parseFinalScore} from "../utils/fixtureResult";
 import {teamCategory} from "../utils/teamCategory";
 import { historicalSelection } from "./leagueMarketService";
 import {normalizeFixtureDate} from "../utils/fixtureDate";
 
+export {parseFinalScore};
+
 // Match-level evidence only. Never mutate or remove betting records.
 const normalize = value => String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
-
-export function parseFinalScore(value) {
-  if (typeof value !== "number" && typeof value !== "string") return null;
-  if (typeof value === "string" && !/^\d+$/.test(value.trim())) return null;
-  const score = Number(value);
-  return Number.isSafeInteger(score) && score >= 0 ? score : null;
-}
 
 export function fixtureKey(row) {
   const date = normalizeFixtureDate(row.DATE, row.BET_ID);
@@ -33,6 +29,7 @@ export function buildHistoricalMatchHistory(rows = []) {
       diagnostics.invalidScores.push(index);
       return;
     }
+    if (!confirmedResult(row.RESULT)) return;
     const scores = groups.get(key);
     const scoreKey = JSON.stringify([home, away]);
     if (!scores.has(scoreKey)) {

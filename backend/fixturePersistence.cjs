@@ -20,7 +20,12 @@ function originalPrediction(row, generatedAt) {
   return prediction;
 }
 
-const fixtureJoin = `SELECT r.*, f.original_prediction, f.reconciliation,
+// A confirmed selection on any slip can settle the shared fixture.
+const confirmedFixture = `EXISTS (SELECT 1 FROM betslip_recommendations confirmed
+  WHERE confirmed.fixture_id = f.id
+    AND lower(trim(confirmed.actual_result)) IN ('win','won','loss','lost','lose','home win','away win','draw'))`;
+
+const fixtureJoin = `SELECT r.*, ${confirmedFixture} AS fixture_confirmed, f.original_prediction, f.reconciliation,
   to_char(f.fixture_date, 'YYYY-MM-DD') AS fixture_date_iso,
   f.actual_home_score AS fixture_home_score, f.actual_away_score AS fixture_away_score
   FROM betslip_recommendations r JOIN recommendation_fixtures f ON f.id = r.fixture_id`;
@@ -31,10 +36,12 @@ const prospectiveFixtures = `${fixtureJoin}
     AND COALESCE((f.reconciliation->>'prospective_eligible')::boolean, true)`;
 
 const settledProspective = `${prospectiveFixtures}
-  AND (NULLIF(TRIM(r.actual_result), '') IS NOT NULL OR f.actual_home_score IS NOT NULL)
+  AND ${confirmedFixture} AND f.actual_home_score IS NOT NULL AND f.actual_away_score IS NOT NULL
   ORDER BY r.id`;
 
 function projectFixture({original_prediction, fixture_date_iso, fixture_home_score, fixture_away_score, ...row}) {
+  const confirmed = row.fixture_confirmed ??
+    /^(win|won|loss|lost|lose|home win|away win|draw)$/i.test(String(row.actual_result ?? "").trim());
   const {capture_kind, recommendation_generated_at, ...prediction} = original_prediction;
   return {
     ...row,
@@ -42,9 +49,10 @@ function projectFixture({original_prediction, fixture_date_iso, fixture_home_sco
     date: fixture_date_iso,
     original_capture_kind: capture_kind ?? null,
     original_recommendation_generated_at: recommendation_generated_at ?? null,
-    actual_home_score: fixture_home_score ?? row.actual_home_score,
-    actual_away_score: fixture_away_score ?? row.actual_away_score,
+    actual_result: confirmed ? row.actual_result : null,
+    actual_home_score: confirmed ? fixture_home_score ?? row.actual_home_score : null,
+    actual_away_score: confirmed ? fixture_away_score ?? row.actual_away_score : null,
   };
 }
 
-module.exports = {predictionFields, originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture};
+module.exports = {confirmedFixture, predictionFields, originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture};

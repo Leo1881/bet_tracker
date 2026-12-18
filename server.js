@@ -1,7 +1,7 @@
 const snapshots = require("./backend/inputSnapshots.cjs");
 const {accuracyFilters, buildPredictionAccuracy} = require("./backend/predictionAccuracy.cjs");
 const {evaluateRecommendation} = require("./backend/recommendationSettlement.cjs");
-const {originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture} = require("./backend/fixturePersistence.cjs");
+const {confirmedFixture, originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture} = require("./backend/fixturePersistence.cjs");
 const express = require("express");
 const { Pool } = require("pg");
 const path = require("path");
@@ -903,7 +903,9 @@ app.get("/api/betslip-recommendations/snapshots", async (req, res) => {
   if (typeof betId !== "string" || !betId.trim()) return res.status(400).json({error: "Provide bet_id."});
   try {
     const {rows} = await pool.query(
-      `SELECT r.*, s.fixture_id, s.sheet3, f.actual_home_score, f.actual_away_score
+      `SELECT r.*, s.fixture_id, s.sheet3,
+              CASE WHEN ${confirmedFixture} THEN f.actual_home_score END AS actual_home_score,
+              CASE WHEN ${confirmedFixture} THEN f.actual_away_score END AS actual_away_score
        FROM fixture_prediction_runs r JOIN fixture_input_snapshots s ON s.id=r.snapshot_id
        JOIN recommendation_fixtures f ON f.id=s.fixture_id
        WHERE r.bet_id=$1 ORDER BY r.generated_at, r.snapshot_id`, [betId]);
@@ -1211,6 +1213,7 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
     const resultMap = new Map();
     const fallbackRows = []; // { home, away, result } from Sheet1 - match by iterating
     const {normalizeFixtureDate} = await import("./src/utils/fixtureDate.js");
+    const {confirmedResult, parseFinalScore} = await import("./src/utils/fixtureResult.js");
     let rowsWithResult = 0;
     let rowsWithHomeAway = 0;
     for (let i = 0; i < results.length; i++) {
@@ -1227,22 +1230,20 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
       const away = normalize(row.away_team ?? row.AWAY_TEAM);
       if (home || away) rowsWithHomeAway++;
       const val = (resVal !== undefined && resVal !== null && String(resVal).trim() !== "") ? String(resVal).trim() : null;
-      const parseScore = (s) => /^\d+$/.test(String(s ?? "").trim()) && Number(s) <= 2147483647 ? Number(s) : null;
-      const hs = parseScore(row.home_score ?? row.HOME_SCORE);
-      const as = parseScore(row.away_score ?? row.AWAY_SCORE);
+      const hs = parseFinalScore(row.home_score ?? row.HOME_SCORE);
+      const as = parseFinalScore(row.away_score ?? row.AWAY_SCORE);
+      if (!confirmedResult(val) || hs === null || as === null) continue;
       const rawDate = row.date ?? row.DATE;
       const date = normalizeFixtureDate(rawDate, bet_id);
-      const match = val ? {
+      const match = {
         category: normalize(row.team_category ?? row.TEAM_CATEGORY),
         date, invalidDate: Boolean(String(rawDate ?? "").trim() && !date), home, away, country: normalize(row.country ?? row.COUNTRY),
         league: normalize(row.league ?? row.LEAGUE), result: val, home_score: hs, away_score: as,
-      } : null;
-      if (match) {
-        rowsWithResult++;
-        if (!resultMap.has(key)) resultMap.set(key, []);
-        resultMap.get(key).push(match);
-        if (home && away) fallbackRows.push(match);
-      }
+      };
+      rowsWithResult++;
+      if (!resultMap.has(key)) resultMap.set(key, []);
+      resultMap.get(key).push(match);
+      if (home && away) fallbackRows.push(match);
     }
     const sameTeams = (candidate, rec) =>
       canonicalTeam(candidate.home) === canonicalTeam(rec.home_team) &&

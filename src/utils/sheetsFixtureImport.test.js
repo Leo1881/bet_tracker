@@ -3,7 +3,7 @@ import {normalizeFixtureDate, normalizeSheetsDateSerial} from "./fixtureDate";
 import {buildHistoricalMatchHistory} from "../services/historicalMatchService";
 import {replayRecommendations} from "../services/recommendationBacktestService";
 
-const columns = ["DATE", "BET_ID", "COUNTRY", "LEAGUE", "HOME_TEAM", "AWAY_TEAM", "HOME_SCORE", "AWAY_SCORE", "ODDS1"];
+const columns = ["DATE", "BET_ID", "COUNTRY", "LEAGUE", "HOME_TEAM", "AWAY_TEAM", "HOME_SCORE", "AWAY_SCORE", "ODDS1", "RESULT"];
 const formatted = formattedValue => ({formattedValue});
 const dateCell = (display, serial, type = "DATE") => ({
   formattedValue: display, effectiveValue: {numberValue: serial},
@@ -11,7 +11,7 @@ const dateCell = (display, serial, type = "DATE") => ({
 });
 const header = {values: columns.map(formatted)};
 const row = (date, betId = "", away = "B") => ({
-  values: [date, ...[betId, "X", "Y", "A", away, "02", "0", "1.20"].map(formatted)],
+  values: [date, ...[betId, "X", "Y", "A", away, "02", "0", "1.20", "Win"].map(formatted)],
 });
 const grid = (...rows) => ({sheets: [{data: [{rowData: [header, ...rows]}]}]});
 

@@ -15,7 +15,7 @@ const match = {
   AWAY_TEAM: "United",
   COUNTRY: "GB",
   LEAGUE: "Premier",
-  HOME_SCORE: 2,
+  RESULT: "Win", HOME_SCORE: 2,
   AWAY_SCORE: 1,
 };
 test("activity qualifies a team without truncating its history", () => {

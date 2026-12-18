@@ -1,3 +1,4 @@
+import {confirmedResult} from "../utils/fixtureResult";
 import { fixtureKey, parseFinalScore } from "./historicalMatchService";
 import { normalizeFixtureDate } from "../utils/fixtureDate";
 import { performanceDateRange } from "./performanceReportService";
@@ -72,7 +73,7 @@ export function prepareScoringReport(rows) {
     const group = groups.get(key);
     group.invalid ||= invalid;
     group.incomplete ||= incomplete;
-    if (homeScore !== null && awayScore !== null) {
+    if (confirmedResult(read(row, "RESULT")) && homeScore !== null && awayScore !== null) {
       group.pairs.set(JSON.stringify([homeScore, awayScore]), [homeScore, awayScore]);
     }
   }

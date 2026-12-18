@@ -1,7 +1,7 @@
 import {evaluateDoubleChance12} from "./doubleChance12Service";
 import {buildHistoricalMatchHistory} from "./historicalMatchService";
 const bet={HOME_TEAM:"A",AWAY_TEAM:"B",COUNTRY:"X",LEAGUE:"Y"};
-const row=(d,h="A",a="B",hs=1,as=0)=>({DATE: "2026-01-" + String(d).padStart(2, "0"),HOME_TEAM:h,AWAY_TEAM:a,HOME_SCORE:hs,AWAY_SCORE:as,COUNTRY:"X",LEAGUE:"Y"});
+const row=(d,h="A",a="B",hs=1,as=0)=>({DATE: "2026-01-" + String(d).padStart(2, "0"),HOME_TEAM:h,AWAY_TEAM:a,RESULT: "Win", HOME_SCORE:hs,AWAY_SCORE:as,COUNTRY:"X",LEAGUE:"Y"});
 const run=(rows,b=bet,f={})=>evaluateDoubleChance12(buildHistoricalMatchHistory(rows).matches,b,f,(w,n)=>w/n*0.8);
 const seven=Array.from({length:7},(_,i)=>row(i+1));
 test("unique non-draws and direct Wilson input",()=>{const r=run([...seven,seven[0]]);expect(r.sample.total).toBe(7);expect(r.base).toBe(80);expect(r.eligible).toBe(true);});

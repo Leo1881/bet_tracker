@@ -133,6 +133,7 @@ function extractHeaders(data, range) {
 
 // Function to sync bets data
 async function syncBets() {
+  const {sheetHistoryRow} = await import("./src/utils/fixtureResult.js");
   const {normalizeFixtureDate} = await import("./src/utils/fixtureDate.js");
   console.log("Syncing bets data...");
 
@@ -159,7 +160,10 @@ async function syncBets() {
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
   `;
 
+  const column = name => headers.findIndex(h => String(h).trim().toUpperCase() === name);
+  const homeIndex = column("HOME_SCORE"), awayIndex = column("AWAY_SCORE"), resultIndex = column("RESULT");
   for (const row of dataRows) {
+    const settled = sheetHistoryRow({HOME_SCORE: row[homeIndex], AWAY_SCORE: row[awayIndex], RESULT: row[resultIndex]});
     const values = [
       normalizeFixtureDate(
         row[headers.findIndex((h) => h.toUpperCase().includes("DATE"))],
@@ -195,21 +199,9 @@ async function syncBets() {
       row[
         headers.findIndex((h) => h.toUpperCase().includes("TEAM_INCLUDED"))
       ] || null,
-      (() => {
-        const value =
-          row[headers.findIndex((h) => h.toUpperCase().includes("HOME_SCORE"))];
-        return value !== undefined && value !== null && value !== ""
-          ? parseInt(value)
-          : null;
-      })(),
-      (() => {
-        const value =
-          row[headers.findIndex((h) => h.toUpperCase().includes("AWAY_SCORE"))];
-        return value !== undefined && value !== null && value !== ""
-          ? parseInt(value)
-          : null;
-      })(),
-      row[headers.findIndex((h) => h.toUpperCase().includes("RESULT"))] || null,
+      settled.HOME_SCORE ?? null,
+      settled.AWAY_SCORE ?? null,
+      settled.RESULT || null,
       row[headers.findIndex((h) => h.toUpperCase().includes("REASON"))] || null,
       row[headers.findIndex(h => String(h).trim().toUpperCase() === "TEAM_CATEGORY")] || null,
     ];

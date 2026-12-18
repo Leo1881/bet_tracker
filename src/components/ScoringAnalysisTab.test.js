@@ -4,7 +4,7 @@ import ScoringAnalysisTab from "./ScoringAnalysisTab";
 const date = day => new Date(Date.UTC(2026, 9, day)).toISOString().slice(0, 10);
 const rows = (count, country = "ZA", home = "City", away = "United") => Array.from({length: count}, (_, index) => ({
   DATE: date(index + 1), COUNTRY: country, LEAGUE: "Premier", HOME_TEAM: home, AWAY_TEAM: away,
-  HOME_SCORE: index % 4, AWAY_SCORE: 1, RESULT: "Pending",
+  HOME_SCORE: index % 4, AWAY_SCORE: 1, RESULT: "Win",
 }));
 
 test("updates automatically, retains blacklisted teams, and keeps expansion stable through sorting and fixture paging", () => {

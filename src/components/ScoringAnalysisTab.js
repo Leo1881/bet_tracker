@@ -188,7 +188,7 @@ export default function ScoringAnalysisTab({bets, isTeamBlacklisted = noBlacklis
       </div>}
     </details>
     <p className="my-2 text-xs text-gray-300">
-      These scoring frequencies describe the fixtures recorded in a selective dataset. A valid recorded score is treated as final unless fixture status explicitly marks it non-final. Wilson bounds are descriptive.
+      These scoring frequencies describe the fixtures recorded in a selective dataset. Only fixtures with both scores and a confirmed Win or Loss in RESULT count. Leave RESULT blank during play. Wilson bounds are descriptive.
     </p>
     {error && <p role="alert" className="mb-2 text-sm text-amber-200">{error}</p>}
     {!rows.length || error ? <p className="rounded-md border border-white/20 p-3 text-sm text-gray-300">

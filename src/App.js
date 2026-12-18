@@ -1504,7 +1504,7 @@ function App() {
             risk_classification: full.bestBet?.riskLevel,
             evidence_classification: full.bestBet?.evidenceRisk,
             score_evidence: full.bestBet?.recommendation?.scoreEvidence,
-            engine_version: "recommendation-v4@team-category",
+            engine_version: "recommendation-v4@confirmed-results",
             loss_rules_applied: (full.lossRuleNotes || []).length > 0,
           };
         })

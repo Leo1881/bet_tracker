@@ -1,5 +1,5 @@
 import {replayRecommendations} from "./recommendationBacktestService";
-const row=(DATE,HOME_TEAM="A",AWAY_TEAM="B")=>({DATE,COUNTRY:"X",LEAGUE:"L",HOME_TEAM,AWAY_TEAM,HOME_SCORE:2,AWAY_SCORE:0});
+const row=(DATE,HOME_TEAM="A",AWAY_TEAM="B")=>({DATE,COUNTRY:"X",LEAGUE:"L",HOME_TEAM,AWAY_TEAM,RESULT:"Win", HOME_SCORE:2,AWAY_SCORE:0});
 const pick=(type,bet,confidence,stakeEligible)=>({type,stakeEligible,recommendation:{bet,confidence,eligible:stakeEligible}});
 const options={modelVersion:"test",holdoutStart:"2026-12-02"};
 test("scores rejected candidates separately and excludes same-day and future results",()=>{

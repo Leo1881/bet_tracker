@@ -96,7 +96,12 @@ try {
   ]);
   const first = Array.from({length:50}, (_,index) => fixture(index));
   assert.equal((await upload("A",first)).stored,50);
-  const final = {...first[3],result:"Home Win",home_score:2,away_score:0};
+  for (const result of ["", "Pending", "Live", "Void", "Cancelled"]) {
+    const live = {...first[3],result,home_score:1,away_score:0};
+    assert.equal((await request("/compare",{bet_id:"A",results:[live]})).updated,0);
+  }
+  assert.equal((await request("/tier-accuracy")).primary.total,0);
+  const final = {...first[3],result:"Win",home_score:2,away_score:0};
   assert.equal((await request("/compare",{bet_id:"A",results:[final]})).updated,1);
   const second = first.slice(3).map(row => ({...row,country:" test   LAND ",league:" cup ",
     bet_selection:"2",odds1:9,primary_recommendation:"Changed",engine_version:"different"}))
@@ -136,7 +141,7 @@ try {
   await upload("L",[past],{confirm_past_fixtures:true,generated_at:"2020-01-01T10:00:00.000Z"});
   assert.equal((await request("?bet_id=R"))[0].capture_kind,"retrospective");
   assert.equal((await request("?bet_id=L"))[0].capture_kind,"late_original");
-  await request("/compare",{bet_id:"L",results:[{...past,result:"Home Win",home_score:3,away_score:0}]});
+  await request("/compare",{bet_id:"L",results:[{...past,result:"Win",home_score:3,away_score:0}]});
   assert.equal((await request("/tier-accuracy")).primary.total,1);
 
   await request("/batch",{bet_id:"A",betslip_id:"upload-A",expected_count:50},"DELETE");
@@ -149,7 +154,7 @@ try {
   assert.equal((await upload("mixed",[men,women])).stored,2);
   assert.equal((await upload("mixed",[men,women])).skipped,2);
   assert.equal((await request("/ai-opinion",{...women,ai_pick:"Over 1.5"})).updated,1);
-  const settled = {...women,result:"Home Win",home_score:2,away_score:0};
+  const settled = {...women,result:"Win",home_score:2,away_score:0};
   assert.equal((await request("/compare",{bet_id:"mixed",results:[settled]})).updated,1);
   const mixed = await request("?bet_id=mixed");
   assert.equal(mixed.find(r => r.team_category === "Men").actual_home_score,null);

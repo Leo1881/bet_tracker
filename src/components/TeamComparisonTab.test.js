@@ -10,7 +10,7 @@ const fixture = {
   DATE: "13-Dec",
   BET_ID: "2024/12/11 - 645",
 };
-const first = { ...fixture, DATE: "2024-12-01", HOME_SCORE: 3, AWAY_SCORE: 1 };
+const first = { ...fixture, DATE: "2024-12-01", RESULT: "Win", HOME_SCORE: 3, AWAY_SCORE: 1 };
 const reverse = {
   ...first,
   DATE: "2024-12-02",

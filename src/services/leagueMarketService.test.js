@@ -6,7 +6,7 @@ import {selectBest} from "./finalSelectionService";
 const bet = {DATE:"2026-02-01", COUNTRY:"England", LEAGUE:"Premier League",
   HOME_TEAM:"A", AWAY_TEAM:"B", ODDS1:1.25, BET_TYPE:"Win", BET_SELECTION:"Home Win"};
 const rows = (total, wins) => Array.from({length:total}, (_,i) => ({
-  ...bet, DATE:"2026-01-" + String(i+1).padStart(2,"0"), HOME_SCORE:i<wins?2:0, AWAY_SCORE:0
+  ...bet, DATE:"2026-01-" + String(i+1).padStart(2,"0"), RESULT:i<wins?"Win":"Loss", HOME_SCORE:i<wins?2:0, AWAY_SCORE:0
 }));
 const card = (marketKey="SW", score=78, teamForBet="A") => ({
   marketKey, teamForBet, stakeEligible:score>=70, adjustedScore:score>=70?score:0,
@@ -37,14 +37,14 @@ test("separate markets count once per fixture and exclude unrelated or unreliabl
   const history=[...source,...source,...more("Double Chance","1 X"),...more("Over/Under","Over 1.5"),
     ...more("Win","Away Win"),...source.map(r=>({...r,COUNTRY:"Other"})),
     ...source.map(r=>({...r,LEAGUE:"Other"})),{...bet,DATE:"2026-01-12",HOME_SCORE:1,AWAY_SCORE:0,RESULT:"Void"},
-    ...[1,2].map(HOME_SCORE=>({...bet,DATE:"2026-01-13",HOME_SCORE,AWAY_SCORE:0}))];
+    ...[1,2].map(HOME_SCORE=>({...bet,DATE:"2026-01-13",RESULT:"Win",HOME_SCORE,AWAY_SCORE:0}))];
   const rec=review(history,[card(),card("SW",80,"B"),card("1X"),card("X2"),card("Over 1.5"),card("Over 2.5")]);
   expect(rec.map(c=>c.leagueMarket?.wins)).toEqual([6,0,10,undefined,6,undefined]);
   expect(rec[0].leagueMarket.total).toBe(10);
 });
 
 test("live and replay calculations exclude dates on or after their cutoff",()=>{
-  const history=buildHistoricalMatchHistory([...rows(20,20),{...bet,HOME_SCORE:1,AWAY_SCORE:0}]).matches;
+  const history=buildHistoricalMatchHistory([...rows(20,20),{...bet,RESULT:"Win",HOME_SCORE:1,AWAY_SCORE:0}]).matches;
   const home = day=>evaluateFixtureRecommendations(history,bet,undefined,day).ranked
     .find(c=>c.marketKey==="SW" && c.teamForBet==="A");
   expect(home("2026-01-20").leagueMarket).toMatchObject({total:19,bonus:0});

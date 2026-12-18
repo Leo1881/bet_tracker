@@ -1,7 +1,7 @@
 import {evaluateOverUnder} from "./overUnderService";
 import {buildHistoricalMatchHistory} from "./historicalMatchService";
 const bet={HOME_TEAM:"A",AWAY_TEAM:"B",COUNTRY:"X",LEAGUE:"Y",DATE:"2026-11-30"};
-const row=(i,h="A",a="B",hs=1,as=1)=>({DATE:"2026-11-"+String(i).padStart(2,"0"),HOME_TEAM:h,AWAY_TEAM:a,HOME_SCORE:hs,AWAY_SCORE:as,COUNTRY:"X",LEAGUE:"Y"});
+const row=(i,h="A",a="B",hs=1,as=1)=>({DATE:"2026-11-"+String(i).padStart(2,"0"),HOME_TEAM:h,AWAY_TEAM:a,RESULT: "Win", HOME_SCORE:hs,AWAY_SCORE:as,COUNTRY:"X",LEAGUE:"Y"});
 const run=rows=>evaluateOverUnder(buildHistoricalMatchHistory(rows).matches,bet,(w,n)=>w/n);
 const seven=Array.from({length:7},(_,i)=>row(i+1));
 test("deduplicates before scoring and retains eight lines",()=>{const r=run([...seven,seven[0]]);expect(r.total).toBe(7);expect(r.candidates).toHaveLength(8);expect(r.home.scored).toBe(1);});

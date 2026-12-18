@@ -5,7 +5,7 @@ import { replayRecommendationEngine } from "./recommendationBacktestService";
 const fixture = {DATE: "2026-12-25", COUNTRY: "X", LEAGUE: "Cup", HOME_TEAM: "A", AWAY_TEAM: "B"};
 const result = (day, home = "A", away = "C", homeScore = 2, awayScore = 0) => ({
   ...fixture, DATE: "2026-12-" + String(day).padStart(2, "0"), HOME_TEAM: home, AWAY_TEAM: away,
-  HOME_SCORE: homeScore, AWAY_SCORE: awayScore,
+  RESULT:"Win", HOME_SCORE: homeScore, AWAY_SCORE: awayScore,
 });
 const twenty = Array.from({length: 20}, (_, index) => result(index + 1));
 const evaluate = (rows, bet = fixture) =>

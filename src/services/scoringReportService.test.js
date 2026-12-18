@@ -40,7 +40,7 @@ test.each([-1, -0.5, "-1", 1.2, "1.2", "2 goals", "1e2", "NaN", Infinity, true])
   expect(data.diagnostics).toMatchObject({invalidScores: 1, invalidGroups: 1, scored: 0});
 });
 
-test("0–0 is valid regardless of bet result, and explicitly non-final fixtures are excluded", () => {
+test("0–0 requires a settled RESULT and explicitly non-final fixtures are excluded", () => {
   const scored = ["Win", "Loss", "Pending", "Void", "Push", "Unknown", ""].map((RESULT, index) =>
     row({DATE: date(index + 1), RESULT}));
   const data = prepareScoringReport([...scored,
@@ -50,11 +50,11 @@ test("0–0 is valid regardless of bet result, and explicitly non-final fixtures
     row({DATE: "unknown"}), row({DATE: date(12), COUNTRY: ""}),
     row({DATE: date(13), AWAY_TEAM: " UNITED "}),
   ]);
-  expect(data.diagnostics).toMatchObject({scored: 8, incompleteRows: 3, incompleteGroups: 3,
+  expect(data.diagnostics).toMatchObject({scored: 3, incompleteRows: 3, incompleteGroups: 3,
     unresolvedDates: 1, missingFields: 1, missingIdentity: 3, identicalTeams: 1});
   expect(data.fixtures.every(fixture => fixture.totalGoals === 0)).toBe(true);
   expect(data.referenceDate).toBe(date(11));
-  expect(run(data).qualified[0].stats).toMatchObject({sample: 8, cleanSheets: 8, failedToScore: 8, bttsYes: 0, bttsNo: 8});
+  expect(run(data, {minimum: 1}).qualified[0].stats).toMatchObject({sample: 3, cleanSheets: 3, failedToScore: 3, bttsYes: 0, bttsNo: 3});
 });
 
 test("uses independent home and away samples and ranks the full venue population before search", () => {

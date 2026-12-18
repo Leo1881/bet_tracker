@@ -1,6 +1,6 @@
 import { buildHistoricalMatchHistory, parseFinalScore } from "./historicalMatchService";
 const fixture = { DATE: "2026-11-01", COUNTRY: "England", LEAGUE: "Premier League", HOME_TEAM: "A", AWAY_TEAM: "B" };
-const row = (home, away, extra = {}) => ({ ...fixture, HOME_SCORE: home, AWAY_SCORE: away, ...extra });
+const row = (home, away, extra = {}) => ({ ...fixture, RESULT:"Win", HOME_SCORE: home, AWAY_SCORE: away, ...extra });
 
 test("deduplicates across markets and tickets without mutating records", () => {
   const rows = [row(2, 0, { BET_ID: "1", BET_TYPE: "Win" }), row("2", "0", { BET_ID: "2", BET_TYPE: "Double Chance" })];
@@ -52,3 +52,14 @@ test("flags conflicts across full and shortened dates", () => {
   expect(result.matches).toEqual([]);
   expect(result.diagnostics.conflicts[0].scores).toEqual([[2, 0], [0, 0]]);
 });
+
+test.each(["", " ", null, undefined, "Live", "Pending", "Cancelled", "Void", "Push", "Unknown"])(
+  "ignores an unconfirmed score (%s) even when a different slip later settles", RESULT => {
+    const live = row(1, 0, {RESULT});
+    expect(buildHistoricalMatchHistory([live]).matches).toHaveLength(0);
+    const {matches, diagnostics} = buildHistoricalMatchHistory([live, row(1, 1, {RESULT: " loss "})]);
+    expect(matches).toHaveLength(1);
+    expect(matches[0].outcome).toBe("D");
+    expect(diagnostics.conflicts).toHaveLength(0);
+  },
+);

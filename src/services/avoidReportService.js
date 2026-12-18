@@ -239,7 +239,7 @@ export function avoidPage(rows, sort, requested, size) {
 }
 
 export function avoidFixtureScores(rows) {
-  const fields = ["DATE", "BET_ID", "COUNTRY", "LEAGUE", "HOME_TEAM", "AWAY_TEAM", "HOME_SCORE", "AWAY_SCORE"];
+  const fields = ["DATE", "BET_ID", "COUNTRY", "LEAGUE", "HOME_TEAM", "AWAY_TEAM", "HOME_SCORE", "AWAY_SCORE", "RESULT"];
   const {matches} = buildHistoricalMatchHistory(rows.map(row => Object.fromEntries(fields.map(field =>
     [field, row[field] ?? row[field.toLowerCase()] ?? (field === "DATE" ? row.Date : undefined)],
   ))));

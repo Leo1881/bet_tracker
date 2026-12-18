@@ -5,7 +5,7 @@ const {accuracyFilters, buildPredictionAccuracy} = require("./predictionAccuracy
 function fixture(id, primary, overrides = {}) {
   return {
     fixture_id: id, fixture_date_iso: "2026-10-01", home_team: "York City", away_team: "York",
-    fixture_home_score: 2, fixture_away_score: 0, original_prediction: {primary_recommendation: primary},
+    actual_result: "Win", fixture_home_score: 2, fixture_away_score: 0, original_prediction: {primary_recommendation: primary},
     ...overrides,
   };
 }
@@ -15,7 +15,7 @@ test("scores exact team identities, excludes pushes and unfinished fixtures, and
     fixture("1", "York", {ai_pick: "York City"}),
     fixture("1", "York", {actual_result: "Win"}),
     fixture("2", "Over 2"),
-    fixture("3", "York City", {fixture_home_score: null, fixture_away_score: null}),
+    fixture("3", "York City", {actual_result: null, fixture_home_score: null, fixture_away_score: null}),
     fixture("4", "York City", {fixture_home_score: null, fixture_away_score: null, actual_result: "Win"}),
     fixture("5", "York City", {original_prediction: {recommendation: "York City to Win", secondary_recommendation: "Under 1.5"}}),
     fixture("6", "No clear winner"),
@@ -55,4 +55,17 @@ test("validates filters and paginates details without changing aggregate counts"
   assert.equal(report.primary.total, 26);
   assert.equal(report.pages, 2);
   assert.equal(report.fixtures.length, 1);
+});
+
+test("scores alone cannot settle a pick and a confirmed duplicate counts once", () => {
+  const live = fixture("live", "Over 1.5", {actual_result: "", fixture_home_score: 1});
+  for (const actual_result of [null, "", "Pending", "Live", "Void", "Cancelled"]) {
+    const report = buildPredictionAccuracy([{...live, actual_result}], accuracyFilters({}));
+    assert.equal(report.primary.pending, 1);
+    assert.equal(report.primary.total, 0);
+  }
+  const final = {...live, actual_result: "Win", fixture_away_score: 1};
+  const {primary} = buildPredictionAccuracy([live, final], accuracyFilters({}));
+  assert.equal(primary.correct, 1);
+  assert.equal(primary.total, 1);
 });

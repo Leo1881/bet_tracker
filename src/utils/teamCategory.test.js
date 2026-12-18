@@ -3,7 +3,7 @@ import {convertSheetsDataToBets} from "./sheetsFixtureImport";
 import {indexForm} from "../services/teamForm";
 
 const game = {DATE:"2026-12-12", COUNTRY:"NL", LEAGUE:"Cup", HOME_TEAM:"Twente",
-  AWAY_TEAM:"Ajax", TEAM_INCLUDED:"Twente", HOME_SCORE:2, AWAY_SCORE:0};
+  AWAY_TEAM:"Ajax", TEAM_INCLUDED:"Twente", RESULT:"Win", HOME_SCORE:2, AWAY_SCORE:0};
 
 test("category import follows headers and normalizes aliases", () => {
   for (const headers of [["TEAM_CATEGORY","HOME_TEAM"],["HOME_TEAM"," team_category "]]) {
