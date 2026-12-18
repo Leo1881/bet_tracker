@@ -33,7 +33,7 @@ function normalizeOutcome(value) {
   return "unknown";
 }
 
-function normalizeMarket(row, home, away) {
+export function normalizeMarket(row, home = normalize(read(row, "HOME_TEAM")), away = normalize(read(row, "AWAY_TEAM"))) {
   const type = normalize(read(row, "BET_TYPE"));
   const pick = normalize(read(row, "BET_SELECTION"));
   const included = normalize(read(row, "TEAM_INCLUDED"));

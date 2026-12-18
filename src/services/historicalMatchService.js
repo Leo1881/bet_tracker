@@ -1,3 +1,4 @@
+import { historicalSelection } from "./leagueMarketService";
 import {normalizeFixtureDate} from "../utils/fixtureDate";
 
 // Match-level evidence only. Never mutate or remove betting records.
@@ -39,8 +40,12 @@ export function buildHistoricalMatchHistory(rows = []) {
         HOME_SCORE: home, AWAY_SCORE: away,
         outcome: home > away ? "H" : home < away ? "A" : "D",
         totalGoals: home + away,
+        selections: [],
       });
     }
+    const selections = scores.get(scoreKey).selections;
+    const selection = historicalSelection(row);
+    if (selection && !selections.includes(selection)) selections.push(selection);
   });
   const matches = [];
   for (const [key, scores] of groups) {

@@ -66,3 +66,7 @@
   .pick-comparison {font-size:12px}
   .pick-comparison th:first-child {width:41%}
 }
+
+.pick-note[data-league] {font-size:14px}
+.pick-note[data-league="bonus"] b,.pick-card .league-bonus {color:var(--mint)}
+.pick-card .league-warning {color:var(--gold)}

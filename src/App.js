@@ -821,6 +821,7 @@ function App() {
 
     // Validate fixture evidence separately from individual betting records.
     const historicalMatchHistory = buildHistoricalMatchHistory(bets);
+    const analysisDay = new Date().toISOString().slice(0, 10);
     debugLog("Historical match integrity", {
       completedFixtures: historicalMatchHistory.matches.length,
       conflictingFixtures: historicalMatchHistory.diagnostics.conflicts.length,
@@ -932,7 +933,7 @@ function App() {
         ranked, best, earlySeasonInfo, recentFormData,
         straightWinRecommendation, doubleChanceRecommendation,
         doubleChance12Recommendation, overUnderRecommendation,
-      } = evaluateFixtureRecommendations(historicalMatchHistory.matches, bet, isTeamBlacklisted);
+      } = evaluateFixtureRecommendations(historicalMatchHistory.matches, bet, isTeamBlacklisted, analysisDay);
       const addPerformance = (card) => ({
         ...card,
         marketPerformance: marketPerformance(deduplicatedBets, country, league, card.type),
@@ -1493,7 +1494,7 @@ function App() {
             risk_classification: full.bestBet?.riskLevel,
             evidence_classification: full.bestBet?.evidenceRisk,
             score_evidence: full.bestBet?.recommendation?.scoreEvidence,
-            engine_version: "recommendation-v3@cup-tier-both",
+            engine_version: "recommendation-v3@league-market",
             loss_rules_applied: (full.lossRuleNotes || []).length > 0,
           };
         })

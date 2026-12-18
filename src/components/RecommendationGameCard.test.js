@@ -94,3 +94,16 @@ test("avoid explains the selected away win and same-team cover before unrelated 
   expect(screen.getByText(/48.8, below the minimum/)).toBeVisible();
   expect(screen.queryByText(/Sable or Draw/)).toBeNull();
 });
+
+test("shows the league bonus and the original selection's draw warning together", () => {
+  const hero = {type:"Double Chance", marketKey:"1X", stakeEligible:true, adjustedScore:81,
+    recommendation:{bet:"Alpha or Draw",modelScore:78,totalBets:20},
+    leagueMarket:{key:"1X",bonus:3,wins:18,total:20}};
+  const proposed = {type:"Straight Win", marketKey:"SW", recommendation:{bet:"Alpha",modelScore:72},
+    leagueMarket:{key:"Home Win",proposed:true,warning:true,total:11,wins:6,drawLosses:3}};
+  render(<RecommendationGameCard rec={{...match, bestBet:hero, candidates:[hero,proposed],
+    home_team:"Alpha", away_team:"Beta", proposedBetLabel:"Win – Home Win"}} />);
+  expect(screen.getByText(/League bonus · 1X/)).toBeInTheDocument();
+  expect(screen.getByText(/League warning · Home Win/)).toBeInTheDocument();
+  expect(screen.getByText(/Draws accounted for 3 of your 5 losses/)).toBeInTheDocument();
+});

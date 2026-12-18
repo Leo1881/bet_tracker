@@ -1,3 +1,4 @@
+import { applyLeagueMarkets } from "./leagueMarketService";
 import { cupReview } from "./cupTierService";
 import {normalizeFixtureDate} from "../utils/fixtureDate";
 import { contextualScore } from "./recentFormService";
@@ -134,7 +135,7 @@ function analyzeOverUnder(matches, bet) {
 }
 
 // The live UI and historical replay share market assessment and final selection.
-export function evaluateFixtureRecommendations(history, bet, isTeamBlacklisted = () => false) {
+export function evaluateFixtureRecommendations(history, bet, isTeamBlacklisted = () => false, asOf = null) {
   const {HOME_TEAM: homeTeam, AWAY_TEAM: awayTeam} = bet;
   const targetDate = normalizeFixtureDate(bet.DATE, bet.BET_ID);
   const matches = history.filter(match => {
@@ -276,7 +277,8 @@ export function evaluateFixtureRecommendations(history, bet, isTeamBlacklisted =
     if (applied) reviewed.confidence = review.adjusted;
     return assessCandidate({...option, recommendation: reviewed, teamForBet}, bet, recentFormData, blacklisted);
   });
-  const {ranked, best} = selectBest(candidates, bet);
+  const reviewed = applyLeagueMarkets(candidates, matches, bet, asOf);
+  const {ranked, best} = selectBest(reviewed, bet);
   return {ranked, best, earlySeasonInfo, recentFormData,
     straightWinRecommendation, doubleChanceRecommendation, doubleChance12Recommendation, overUnderRecommendation};
 }

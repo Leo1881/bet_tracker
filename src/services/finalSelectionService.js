@@ -122,7 +122,7 @@ export function selectBest(cards, bet = {}){
      }
    }
  }
- const best=chosen?{...chosen,selectionReason:"Highest model score among eligible candidates"}:{type:"None",riskLevel:"High",stakeEligible:false,adjustedScore:0,recommendation:{bet:"AVOID",confidence:0,estimatedProbability:null,reasoning:"No candidate satisfies eligibility rules"},eligibilityReasons:["No eligible market"],lossRuleNotes:[]};
+ const best=chosen?{...chosen,selectionReason:chosen.leagueMarket?.bonus ? "Highest ranking score after the league bonus" : "Highest model score among eligible candidates"}:{type:"None",riskLevel:"High",stakeEligible:false,adjustedScore:0,recommendation:{bet:"AVOID",confidence:0,estimatedProbability:null,reasoning:"No candidate satisfies eligibility rules"},eligibilityReasons:["No eligible market"],lossRuleNotes:[]};
  return {ranked,best};
 }
 export function isTicketReady(card){return card?.stakeEligible===true&&card.riskLevel!=="High"&&!card.oddsTrapWarning?.isTrap&&card.recommendation?.confidence>=(card.minimumScore??70);}

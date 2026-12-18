@@ -18,6 +18,20 @@ function FormSummary({name, record}) {
 
 const metric = v => v == null || !Number.isFinite(Number(v)) ? 'Unavailable' : Number(v).toFixed(1)+'%';
 
+function LeagueNote({card}) {
+  const record = card?.leagueMarket;
+  if (!record?.warning && !record?.bonus) return null;
+  const {key, total, wins, drawLosses, bonus} = record;
+  const losses = total - wins;
+  return <div className="pick-note" data-league={bonus ? "bonus" : "warning"}>
+    <b>{bonus ? "League bonus" : "League warning"} · {key}</b>
+    <p>You won {wins} of {total} {key} selections in this competition ({metric(100 * wins / total)}).
+      {bonus ? ` +${bonus} ranking points, bringing this pick to ${card.adjustedScore.toFixed(1)}.`
+        : drawLosses && ["Home Win", "Away Win", "12"].includes(key)
+          ? ` Draws accounted for ${drawLosses} of your ${losses} losses.` : " No score penalty."}</p>
+  </div>;
+}
+
 function Comparison({candidates, hero}) {
   return <table className="pick-comparison">
     <thead><tr><th>Market</th><th>Score</th><th>Status</th></tr></thead>
@@ -28,7 +42,11 @@ function Comparison({candidates, hero}) {
         : card.stakeEligible ? (isTicketReady(card) ? "Eligible" : "Review only")
         : modelScore < (card.minimumScore ?? 70) ? "Below minimum" : "Rejected";
       return <tr key={i} data-status={status}>
-        <td>{bet || card.type}</td><td>{Number.isFinite(modelScore) ? modelScore.toFixed(1) : "—"}</td><td>{status}</td>
+        <td>{bet || card.type}
+          {card.leagueMarket?.warning && <small className="league-warning"> · League warning · {card.leagueMarket.wins}/{card.leagueMarket.total} won</small>}
+        </td><td>{Number.isFinite(modelScore) ? modelScore.toFixed(1) : "—"}
+          {card.leagueMarket?.bonus > 0 && <small className="league-bonus"> +3 league</small>}
+        </td><td>{status}</td>
       </tr>;
     })}</tbody>
   </table>;
@@ -430,8 +448,10 @@ function RecommendationGameCard({
             <div>Model score<strong>{Number.isFinite(score) ? score.toFixed(1) : "—"} <small>/ 100</small></strong></div>
             <div>Overall risk<strong data-risk={hero.riskLevel}>{hero.riskLevel || "Unknown"}</strong></div>
           </div>}
+          <LeagueNote card={hero} />
           <h6>Your pick</h6>
           <b>{pick}</b>
+          {!hero?.leagueMarket?.proposed && <LeagueNote card={candidates.find(card => card.leagueMarket?.proposed && card.leagueMarket.warning)} />}
           {!avoid && category && category !== status && <p>{category}</p>}
           {label && detail && detail !== explanation.meaning && <p>{detail}</p>}
         </section>
