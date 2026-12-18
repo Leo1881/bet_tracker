@@ -1,3 +1,4 @@
+import {teamCategory} from "../utils/teamCategory";
 import { historicalSelection } from "./leagueMarketService";
 import {normalizeFixtureDate} from "../utils/fixtureDate";
 
@@ -14,6 +15,7 @@ export function parseFinalScore(value) {
 export function fixtureKey(row) {
   const date = normalizeFixtureDate(row.DATE, row.BET_ID);
   const parts = [date, ...["COUNTRY", "LEAGUE", "HOME_TEAM", "AWAY_TEAM"].map(field => normalize(row[field]))];
+  if (teamCategory(row.TEAM_CATEGORY)) parts.push(teamCategory(row.TEAM_CATEGORY));
   return parts.every(Boolean) ? JSON.stringify(parts) : null;
 }
 
@@ -36,6 +38,7 @@ export function buildHistoricalMatchHistory(rows = []) {
     if (!scores.has(scoreKey)) {
       scores.set(scoreKey, {
         DATE: row.DATE, normalizedDate: JSON.parse(key)[0], BET_ID: row.BET_ID, COUNTRY: row.COUNTRY, LEAGUE: row.LEAGUE,
+        TEAM_CATEGORY: teamCategory(row.TEAM_CATEGORY),
         HOME_TEAM: row.HOME_TEAM, AWAY_TEAM: row.AWAY_TEAM,
         HOME_SCORE: home, AWAY_SCORE: away,
         outcome: home > away ? "H" : home < away ? "A" : "D",

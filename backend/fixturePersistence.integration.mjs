@@ -143,6 +143,17 @@ try {
   await counts(54,52);
   assert.equal((await request("?bet_id=A")).length,0);
   assert.equal((await request("?bet_id=B")).length,50);
+  assert.equal((await upload("B",[{...second[0],team_category:"Men"}])).skipped,1);
+  const men = {...fixture(99), team_category:"Men"};
+  const women = {...men, team_category:"Women", primary_recommendation:"Over 1.5"};
+  assert.equal((await upload("mixed",[men,women])).stored,2);
+  assert.equal((await upload("mixed",[men,women])).skipped,2);
+  assert.equal((await request("/ai-opinion",{...women,ai_pick:"Over 1.5"})).updated,1);
+  const settled = {...women,result:"Home Win",home_score:2,away_score:0};
+  assert.equal((await request("/compare",{bet_id:"mixed",results:[settled]})).updated,1);
+  const mixed = await request("?bet_id=mixed");
+  assert.equal(mixed.find(r => r.team_category === "Men").actual_home_score,null);
+  assert.equal(mixed.find(r => r.team_category === "Women").actual_home_score,2);
   console.log("Fixture migration, conflict gates, overlap/retry, original prediction and odds, independent selections, result immutability, historical exclusions, and deletion passed.");
 } catch (error) {
   console.error(logs);

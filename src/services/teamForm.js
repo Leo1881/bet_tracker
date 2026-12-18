@@ -1,3 +1,4 @@
+import {categoryLabels} from "../utils/teamCategory";
 import { buildHistoricalMatchHistory } from "./historicalMatchService";
 
 export const markets = {
@@ -41,7 +42,7 @@ export function cutoff(today, activity) {
 }
 
 export function indexForm(bets, today) {
-  const { matches } = buildHistoricalMatchHistory(bets);
+  const { matches } = buildHistoricalMatchHistory((bets || []).map(categoryLabels));
   const teams = new Map();
   matches.sort(
     (a, b) =>

@@ -1,3 +1,4 @@
+import {categoryLabels} from "../utils/teamCategory";
 import React, { useMemo, useState } from "react";
 import { indexForm, markets, summarize, cutoff } from "../services/teamForm";
 import { normalizeFixtureDate } from "../utils/fixtureDate";
@@ -13,7 +14,8 @@ function pairFixtures(fixtures, teams) {
   const lookup = new Map(teams.map((t) => [t.key, t.games]));
   const seen = new Set();
   const pairs = [];
-  for (const row of fixtures) {
+  for (const fixture of fixtures) {
+    const row = categoryLabels(fixture);
     const date = normalizeFixtureDate(row.DATE, row.BET_ID);
     const country = normalize(row.COUNTRY);
     const key = JSON.stringify([
@@ -34,7 +36,7 @@ function pairFixtures(fixtures, teams) {
       key,
       date,
       sides,
-      location: [row.COUNTRY, row.LEAGUE, date || row.DATE]
+      location: [row.COUNTRY, row.LEAGUE, row.TEAM_CATEGORY, date || row.DATE]
         .filter(Boolean)
         .join(" · "),
     });

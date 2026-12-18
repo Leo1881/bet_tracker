@@ -27,6 +27,9 @@ test("a snapshot belongs to this slip, date and ordered fixture", () => {
   const row = {date: "2026-12-20", country: "Spain", league: "LaLiga", home_team: "Deportivo",
     away_team: "Real Madrid", engine_version: "test", snapshot: {input, candidates: []}};
   expect(() => validateSnapshot(row, input.BET_ID)).not.toThrow();
+  const women = {...row, team_category:"Women", snapshot:{input:{...input, TEAM_CATEGORY:"Women"}, candidates:[]}};
+  expect(() => validateSnapshot(women, input.BET_ID)).not.toThrow();
+  expect(() => validateSnapshot({...women, team_category:"Men"}, input.BET_ID)).toThrow();
   expect(() => validateSnapshot(row, "other")).toThrow();
   expect(() => validateSnapshot({...row, date: "2026-12-21"}, input.BET_ID)).toThrow();
   expect(() => validateSnapshot({...row, away_team: "Other"}, input.BET_ID)).toThrow();

@@ -1,3 +1,4 @@
+import {categoryLabels} from "./teamCategory";
 import {fetchWithDeadline} from "./fetchWithDeadline";
 import {convertSheetsDataToBets, importSheetsFixtureGrid} from "./sheetsFixtureImport";
 
@@ -15,7 +16,7 @@ async function fetchSheet(tab) {
 }
 
 async function fetchFixtureRows(tab) {
-  return importSheetsFixtureGrid(await fetchSheet(tab));
+  return importSheetsFixtureGrid(await fetchSheet(tab)).map(categoryLabels);
 }
 
 async function fetchDisplayRows(tab) {
@@ -66,7 +67,7 @@ export const fetchSheetData = async (sheetName = "Sheet1", {fallbackToDatabase =
 
         if (data !== null) {
           console.log("Successfully fetched bets from database:", data.length);
-          return data;
+          return data.map(categoryLabels);
         }
       } catch (dbError) {
         console.log("Local server also unavailable");

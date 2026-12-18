@@ -77,7 +77,7 @@ export const analyzeNewBets = async (
 
       // Get historical performance for this team (EXACT country + league match only)
       // Use deduplicated bets to avoid counting multiple tickets for the same game
-      const deduplicatedBets = getDeduplicatedBetsForAnalysis;
+      const deduplicatedBets = getDeduplicatedBetsForAnalysis.filter(row => row.TEAM_CATEGORY === newBet.TEAM_CATEGORY);
       const teamHistory = deduplicatedBets.filter((bet) => {
         const betTeamIncluded = bet.TEAM_INCLUDED?.toLowerCase() || "";
         const betCountry = bet.COUNTRY?.toLowerCase() || "";
@@ -155,7 +155,7 @@ export const analyzeNewBets = async (
         newBet.AWAY_TEAM || "",
         newBet.COUNTRY || "",
         newBet.LEAGUE || "",
-        getDeduplicatedBetsForAnalysis
+        deduplicatedBets
       );
 
       // Calculate confidence score
@@ -202,7 +202,7 @@ export const analyzeNewBets = async (
         HOME_TEAM_GAMES_PLAYED: newBet.HOME_TEAM_GAMES_PLAYED || "",
         AWAY_TEAM_GAMES_PLAYED: newBet.AWAY_TEAM_GAMES_PLAYED || "",
         LEAGUE: newBet.LEAGUE || "",
-        bets: bets || [], // Add the bets array for momentum calculation
+        bets: (bets || []).filter(row => row.TEAM_CATEGORY === newBet.TEAM_CATEGORY),
       });
 
       const confidenceLabel = getLabel(confidenceScore);

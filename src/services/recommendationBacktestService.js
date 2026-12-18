@@ -75,6 +75,7 @@ export function replayRecommendations(rows, predict, {modelVersion, holdoutStart
 
     const {COUNTRY, LEAGUE, HOME_TEAM, AWAY_TEAM} = match;
     const fixture = {DATE: date, COUNTRY, LEAGUE, HOME_TEAM, AWAY_TEAM};
+    if (match.TEAM_CATEGORY) fixture.TEAM_CATEGORY = match.TEAM_CATEGORY;
     const prediction = predict(prior.map(past => ({...past})), {...fixture});
     const explicit = Array.isArray(prediction?.candidates) || Array.isArray(prediction?.ranked);
     const pick = explicit ? prediction.selected ?? prediction.best : prediction;

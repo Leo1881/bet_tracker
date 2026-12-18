@@ -58,8 +58,8 @@ function bootstrap(rows, block, statistics, iterations) {
 }
 
 const competition = row => {
-  const [, country, league] = JSON.parse(row.fixtureKey);
-  return JSON.stringify([country, league]);
+  const [, country, league, , , category] = JSON.parse(row.fixtureKey);
+  return JSON.stringify([country, league, category]);
 };
 
 function pairCounts(pairs) {

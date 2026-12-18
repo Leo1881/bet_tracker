@@ -1,3 +1,4 @@
+import {teamCategory} from "../utils/teamCategory";
 import { applyLeagueMarkets } from "./leagueMarketService";
 import { cupReview } from "./cupTierService";
 import {normalizeFixtureDate} from "../utils/fixtureDate";
@@ -138,7 +139,9 @@ function analyzeOverUnder(matches, bet) {
 export function evaluateFixtureRecommendations(history, bet, isTeamBlacklisted = () => false, asOf = null) {
   const {HOME_TEAM: homeTeam, AWAY_TEAM: awayTeam} = bet;
   const targetDate = normalizeFixtureDate(bet.DATE, bet.BET_ID);
+  const category = teamCategory(bet.TEAM_CATEGORY);
   const matches = history.filter(match => {
+    if (teamCategory(match.TEAM_CATEGORY) !== category) return false;
     const date = match.normalizedDate ?? normalizeFixtureDate(match.DATE, match.BET_ID);
     return date && targetDate && date < targetDate;
   });

@@ -23,7 +23,7 @@ export function convertSheetsDataToBets(sheetsData) {
     const bet = {};
     headers.forEach((header, colIndex) => {
       const value = row[colIndex] ?? "";
-      bet[header] = value;
+      bet[String(header).trim().toUpperCase() === "TEAM_CATEGORY" ? "TEAM_CATEGORY" : header] = value;
     });
 
     bet.id = index + 1;

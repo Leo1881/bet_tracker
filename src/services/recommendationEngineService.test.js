@@ -168,3 +168,13 @@ test("strong domestic cup review respects competition, tiers and odds", () => {
     expect(run(changes).ranked.some(c => c.recommendation.cupReview)).toBe(false);
   }
 });
+
+test("all markets isolate same-name sides by category before league and team fallback", () => {
+  const women = twenty.map(row => ({...row, TEAM_CATEGORY:"Women"}));
+  const others = ["Men","U19","Reserve",undefined].flatMap(TEAM_CATEGORY =>
+    twenty.map(row => ({...row, TEAM_CATEGORY, AWAY_SCORE:7})));
+  const target = {...fixture, TEAM_CATEGORY:"Women", ODDS1:1.2};
+  expect(evaluate([...others, ...women], target)).toEqual(evaluate(women, target));
+  expect(evaluate(others, target)).toEqual(evaluate([], target));
+  expect(evaluate(women, target).best.recommendation.teamStatistics[0].total).toBe(20);
+});

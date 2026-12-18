@@ -1,3 +1,4 @@
+import {sourceNames} from "../utils/teamCategory";
 import React, { useState, useEffect } from "react";
 import { fetchSheetData } from "../utils/fetchSheetData";
 import { debugLog } from "../utils/debug";
@@ -44,7 +45,8 @@ const getRowVal = (row, ...keys) => {
   return found != null ? String(row[found] ?? "").trim() : "";
 };
 
-const toComparisonRow = (row) => {
+const toComparisonRow = (source) => {
+            const row = sourceNames(source);
             let home = getRowVal(row, "HOME_TEAM", "home_team", "Home Team");
             let away = getRowVal(row, "AWAY_TEAM", "away_team", "Away Team");
             // Fallback: parse "Match" or "Game" column like "Coleraine FC vs Portadown FC"
@@ -57,6 +59,7 @@ const toComparisonRow = (row) => {
               }
             }
             return {
+              team_category: row.TEAM_CATEGORY,
               date: row.DATE ?? row.date,
               country: getRowVal(row, "COUNTRY", "country", "Country"),
               league: getRowVal(row, "LEAGUE", "league", "League"),

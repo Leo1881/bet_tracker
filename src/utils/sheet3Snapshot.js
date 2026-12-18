@@ -19,7 +19,7 @@ export function standingsIssue(row) {
 
 export function validateSnapshot(row, betId) {
   const input = row.snapshot?.input;
-  if (!input || input.BET_ID !== betId || normalizeFixtureDate(input.DATE, betId) !== row.date ||
+  if (!input || input.TEAM_CATEGORY !== row.team_category || input.BET_ID !== betId || normalizeFixtureDate(input.DATE, betId) !== row.date ||
       ["country", "league", "home_team", "away_team"].some(key => input[key.toUpperCase()] !== row[key]) ||
       !Array.isArray(row.snapshot.candidates) || !row.engine_version)
     throw new Error("Sheet3 snapshot does not match this recommendation.");

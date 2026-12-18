@@ -1,3 +1,4 @@
+import {sourceNames} from "../utils/teamCategory";
 /**
  * AI service (frontend)
  * Calls the backend AI endpoint. The API key lives only on the server.
@@ -70,7 +71,8 @@ export const saveAiOpinionToDb = async (rec, opinion) => {
   const response = await fetch("/api/betslip-recommendations/ai-opinion", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
+    body: JSON.stringify(sourceNames({
+      team_category: rec.team_category ?? rec.TEAM_CATEGORY,
       home_team: home.trim(),
       away_team: String(away).trim(),
       date: rec.date || rec.DATE || null,
@@ -79,7 +81,7 @@ export const saveAiOpinionToDb = async (rec, opinion) => {
       ai_reasoning: opinion.ai_reasoning ?? null,
       ai_agreement: opinion.agreement ?? null,
       ai_skip: !!opinion.skip,
-    }),
+    })),
   });
   if (!response.ok) {
     // Non-fatal: AI UI still works if rows aren't saved yet

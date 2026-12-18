@@ -325,7 +325,7 @@ function RecommendationGameCard({
       <header>
         <div>
           <div className="pick-meta">
-            {[rec.country, rec.league, rec.date].filter(Boolean).join(" · ")}
+            {[rec.country, rec.league, rec.team_category, rec.date].filter(Boolean).join(" · ")}
             {(onTicket || ticketBadge) && <strong>✓ On ticket</strong>}
           </div>
           <h4>{rec.match}</h4>

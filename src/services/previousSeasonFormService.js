@@ -92,6 +92,7 @@ export function betHasAnyForm(bet) {
  */
 export function buildUniqueGames(historyBets) {
   return buildHistoricalMatchHistory(historyBets).matches.map(match => ({
+    category: match.TEAM_CATEGORY,
     homeTeam: norm(match.HOME_TEAM),
     awayTeam: norm(match.AWAY_TEAM),
     country: norm(match.COUNTRY),
@@ -240,7 +241,7 @@ export function enrichAnalysisWithPreviousSeasonForm(analysisResults, historyBet
       return bet;
     }
     // Still try if either side missing
-    const { bet: enriched, filled } = enrichBetWithPreviousSeasonForm(bet, uniqueGames);
+    const { bet: enriched, filled } = enrichBetWithPreviousSeasonForm(bet, uniqueGames.filter(game => game.category === (bet.TEAM_CATEGORY || "")));
     if (filled) filledCount += 1;
     return enriched;
   });

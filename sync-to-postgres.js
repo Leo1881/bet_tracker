@@ -148,14 +148,15 @@ async function syncBets() {
   }
 
   // Clear existing data
+  await pool.query("ALTER TABLE bets ADD COLUMN IF NOT EXISTS team_category TEXT");
   await pool.query("DELETE FROM bets");
 
   // Insert new data
   const insertQuery = `
     INSERT INTO bets (
       date, bet_id, country, league, home_team, odds_1, away_team, odds_2, 
-      bet_type, bet_selection, team_bet, home_score, away_score, result, reason
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      bet_type, bet_selection, team_bet, home_score, away_score, result, reason, team_category
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
   `;
 
   for (const row of dataRows) {
@@ -210,6 +211,7 @@ async function syncBets() {
       })(),
       row[headers.findIndex((h) => h.toUpperCase().includes("RESULT"))] || null,
       row[headers.findIndex((h) => h.toUpperCase().includes("REASON"))] || null,
+      row[headers.findIndex(h => String(h).trim().toUpperCase() === "TEAM_CATEGORY")] || null,
     ];
 
     await pool.query(insertQuery, values);
@@ -274,14 +276,15 @@ async function syncNewBets() {
   }
 
   // Clear existing data
+  await pool.query("ALTER TABLE new_bets ADD COLUMN IF NOT EXISTS team_category TEXT");
   await pool.query("DELETE FROM new_bets");
 
   // Insert new data
   const insertQuery = `
     INSERT INTO new_bets (
       date, country, league, home_team, odds1, away_team, odds2, 
-      bet_type, bet_selection, team_included
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      bet_type, bet_selection, team_included, team_category
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
   `;
 
   for (const row of dataRows) {
@@ -319,6 +322,7 @@ async function syncNewBets() {
       row[
         headers.findIndex((h) => h.toLowerCase().includes("team_included"))
       ] || null,
+      row[headers.findIndex(h => String(h).trim().toUpperCase() === "TEAM_CATEGORY")] || null,
     ];
 
     await pool.query(insertQuery, values);

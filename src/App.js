@@ -1,3 +1,4 @@
+import {sourceNames} from "./utils/teamCategory";
 import {assessStandings} from "./services/standingsService";
 import {standingsIssue} from "./utils/sheet3Snapshot";
 import { prepareBetslipUpload } from "./utils/betslipUpload";
@@ -741,10 +742,9 @@ function App() {
 
   // Calculate your overall league performance (all bets in that league regardless of team)
   // Used to factor in whether you tend to do well or poorly when betting on a specific league
-  const getLeaguePerformance = (country, league) => {
+  const getLeaguePerformance = (country, league, deduplicatedBets) => {
     if (!bets || bets.length === 0) return null;
 
-    const deduplicatedBets = getDeduplicatedBetsForAnalysis;
     const countryLower = (country || "").toLowerCase();
     const leagueLower = (league || "").toLowerCase();
     const leagueBets = deduplicatedBets.filter(
@@ -772,10 +772,9 @@ function App() {
 
   // Calculate your overall country performance (all bets in that country regardless of league)
   // Fallback when league performance has insufficient data
-  const getCountryPerformance = (country) => {
+  const getCountryPerformance = (country, deduplicatedBets) => {
     if (!bets || bets.length === 0 || !country) return null;
 
-    const deduplicatedBets = getDeduplicatedBetsForAnalysis;
     const countryLower = (country || "").toLowerCase();
     const countryBets = deduplicatedBets.filter(
       (b) =>
@@ -833,7 +832,11 @@ function App() {
 
     // Calculate team odds analytics once for all recommendations
     // Use deduplicated bets to avoid counting duplicate bets multiple times
-    const deduplicatedBets = getDeduplicatedBetsForAnalysis;
+    const categoryHistory = new Map();
+    for (const row of getDeduplicatedBetsForAnalysis) {
+      if (!categoryHistory.has(row.TEAM_CATEGORY)) categoryHistory.set(row.TEAM_CATEGORY, []);
+      categoryHistory.get(row.TEAM_CATEGORY).push(row);
+    }
 
     // Include all bets (including "Avoid" ones) and sort by confidence
     const sortedBets = [...analysisResults].sort(
@@ -934,6 +937,7 @@ function App() {
         straightWinRecommendation, doubleChanceRecommendation,
         doubleChance12Recommendation, overUnderRecommendation,
       } = evaluateFixtureRecommendations(historicalMatchHistory.matches, bet, isTeamBlacklisted, analysisDay);
+      const deduplicatedBets = categoryHistory.get(bet.TEAM_CATEGORY) || [];
       const addPerformance = (card) => ({
         ...card,
         marketPerformance: marketPerformance(deduplicatedBets, country, league, card.type),
@@ -958,8 +962,8 @@ function App() {
         bet.TEAM_INCLUDED ||
         "";
 
-      const leaguePerformance = getLeaguePerformance(country, league);
-      const countryPerformance = getCountryPerformance(country);
+      const leaguePerformance = getLeaguePerformance(country, league, deduplicatedBets);
+      const countryPerformance = getCountryPerformance(country, deduplicatedBets);
 
       // Unified performance note: one block for league/country record with tier-based styling
       const perf = leaguePerformance?.totalBets >= 5
@@ -1011,6 +1015,7 @@ function App() {
 
       const table = assessStandings(bet);
       return {
+        team_category: bet.TEAM_CATEGORY,
         sourceRow: bet.id,
         winOdds: [bet.ODDS1, bet.ODDS2],
         standingsContext: table.direction == null ? null : {
@@ -1401,8 +1406,12 @@ function App() {
         return;
       }
 
+      if (bets.length && !bets.some(row => row.TEAM_CATEGORY)) {
+        alert("No valid TEAM_CATEGORY values found in Sheet1 history. Check the header and reload your data.");
+        return;
+      }
       const warnings = fetchedNewBets.flatMap(row => {
-        const issue = standingsIssue(row);
+        const issue = !row.TEAM_CATEGORY ? "Check TEAM_CATEGORY (Men, Women, Reserve or U19, U20, etc.)" : standingsIssue(row);
         return issue ? [`Row ${row.id + 1} · ${row.HOME_TEAM} vs ${row.AWAY_TEAM} — ${issue}`] : [];
       });
       if (warnings.length) {
@@ -1437,6 +1446,7 @@ function App() {
           const full = byRow.get(result.id);
           if (!full) return null;
           return {
+            team_category: result.TEAM_CATEGORY,
             snapshot: {
               input: inputs[result.id - 1],
               effectiveForm: full.effectiveForm,
@@ -1494,11 +1504,11 @@ function App() {
             risk_classification: full.bestBet?.riskLevel,
             evidence_classification: full.bestBet?.evidenceRisk,
             score_evidence: full.bestBet?.recommendation?.scoreEvidence,
-            engine_version: "recommendation-v3@league-market",
+            engine_version: "recommendation-v4@team-category",
             loss_rules_applied: (full.lossRuleNotes || []).length > 0,
           };
         })
-        .filter(Boolean);
+        .filter(Boolean).map(sourceNames);
   };
   const [lastUpload, setLastUpload] = useState(null);
   const [uploadError, setUploadError] = useState('');
