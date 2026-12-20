@@ -178,3 +178,15 @@ test("all markets isolate same-name sides by category before league and team fal
   expect(evaluate(others, target)).toEqual(evaluate([], target));
   expect(evaluate(women, target).best.recommendation.teamStatistics[0].total).toBe(20);
 });
+
+test("Hybrid 10 promotes eligible home cover above Over 1.5 in the live engine", () => {
+  const rows = Array.from({length:14}, (_,i) =>
+    result(i+1, i%2 ? "A":"C", i%2 ? "C":"B", i<3 ? 1:4, i===0 ? 4:0));
+  const {best,ranked} = evaluate(rows,{...fixture,ODDS1:1.2,ODDS2:10,ODDSX:5});
+  expect(best.rankingChange).toMatchObject({
+    rule:"hybrid10-reconstructed", originalMarket:"Over 1.5", promotedMarket:"1X",
+  });
+  expect(ranked[0]).toBe(best);
+  expect(ranked[1].marketKey).toBe("Over 1.5");
+  expect(ranked.filter(card => card.marketKey === "1X")).toHaveLength(1);
+});

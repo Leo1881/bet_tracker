@@ -13,7 +13,7 @@ async function fetchSheet(tab) {
     if (response.status === 401) throw new Error("Sign in to access Bet Tracker.");
     if (!response.ok) throw new Error(`Sheets request failed (HTTP ${response.status})`);
     return response.json();
-  }, {cache: "no-store"});
+  }, {cache: "no-store", timeout: tab === "Sheet1" ? 75000 : 30000});
 }
 
 async function fetchFixtureRows(tab) {

@@ -1,3 +1,4 @@
+import {applyHybrid10} from "./hybrid10Service";
 import {teamCategory} from "../utils/teamCategory";
 import { applyLeagueMarkets } from "./leagueMarketService";
 import { cupReview } from "./cupTierService";
@@ -136,7 +137,11 @@ function analyzeOverUnder(matches, bet) {
 }
 
 // The live UI and historical replay share market assessment and final selection.
-export function evaluateFixtureRecommendations(history, bet, isTeamBlacklisted = () => false, asOf = null) {
+export function evaluateFixtureRecommendations(...args) {
+  return applyHybrid10(evaluateBaseline(...args));
+}
+
+export function evaluateBaseline(history, bet, isTeamBlacklisted = () => false, asOf = null) {
   const {HOME_TEAM: homeTeam, AWAY_TEAM: awayTeam} = bet;
   const targetDate = normalizeFixtureDate(bet.DATE, bet.BET_ID);
   const category = teamCategory(bet.TEAM_CATEGORY);

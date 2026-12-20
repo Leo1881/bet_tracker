@@ -1,3 +1,5 @@
+import {hybridVersion} from "./services/hybrid10Service";
+import {useCategoryAnalysis} from "./hooks/useCategoryAnalysis";
 import {sourceNames} from "./utils/teamCategory";
 import {assessStandings} from "./services/standingsService";
 import {standingsIssue} from "./utils/sheet3Snapshot";
@@ -1385,17 +1387,19 @@ function App() {
   };
 
   const [analyzedInputSignature, setAnalyzedInputSignature] = useState(null);
-  const analyzeNewBets = async () => {
-    if (isSavingBetslip) return;
+  const startAnalysis = useCategoryAnalysis(bets, setBets, setFilteredBets, setIsAnalyzing, runAnalysis);
+  const analyzeNewBets = () => {
+    if (isSavingBetslip || isAnalyzing) return;
     setAnalyzedInputSignature(null);
     setRecommendationsGeneratedAt(null);
+    setAnalysisResults([]);
+    setBetRecommendations([]);
+    return startAnalysis();
+  };
+
+  async function runAnalysis() {
     try {
       setIsAnalyzing(true);
-
-      // Clear previous results to avoid showing old data mixed with new
-      setAnalysisResults([]);
-      setBetRecommendations([]);
-
       // Fetch new bets from Sheet3
       const fetchedNewBets = await fetchNewBets();
       setNewBets(fetchedNewBets);
@@ -1406,10 +1410,6 @@ function App() {
         return;
       }
 
-      if (bets.length && !bets.some(row => row.TEAM_CATEGORY)) {
-        alert("No valid TEAM_CATEGORY values found in Sheet1 history. Check the header and reload your data.");
-        return;
-      }
       const warnings = fetchedNewBets.flatMap(row => {
         const issue = !row.TEAM_CATEGORY ? "Check TEAM_CATEGORY (Men, Women, Reserve or U19, U20, etc.)" : standingsIssue(row);
         return issue ? [`Row ${row.id + 1} · ${row.HOME_TEAM} vs ${row.AWAY_TEAM} — ${issue}`] : [];
@@ -1432,10 +1432,11 @@ function App() {
       setAnalyzedInputSignature(JSON.stringify(fetchedNewBets));
     } catch (error) {
       console.error("Error analyzing new bets:", error);
+      alert("Analysis failed. " + error.message);
     } finally {
       setIsAnalyzing(false);
     }
-  };
+  }
 
   // New flow: save current betslip to betslip_recommendations (no link to old recommendation_tracking)
   const buildUploadRows = () => {
@@ -1504,7 +1505,7 @@ function App() {
             risk_classification: full.bestBet?.riskLevel,
             evidence_classification: full.bestBet?.evidenceRisk,
             score_evidence: full.bestBet?.recommendation?.scoreEvidence,
-            engine_version: "recommendation-v4@confirmed-results",
+            engine_version: hybridVersion,
             loss_rules_applied: (full.lossRuleNotes || []).length > 0,
           };
         })

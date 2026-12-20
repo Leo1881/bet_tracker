@@ -54,6 +54,8 @@ test("a stalled Sheet1 body times out and startup history falls back to the data
     const pending = fetchSheetData();
     await Promise.resolve();
     jest.advanceTimersByTime(30000);
+    expect(global.fetch.mock.calls[0][1].signal.aborted).toBe(false);
+    jest.advanceTimersByTime(45000);
     await expect(pending).resolves.toEqual(fallback);
     expect(global.fetch.mock.calls.map(([url]) => url)).toEqual(["/api/sheets/Sheet1", "/api/bets"]);
     expect(jest.getTimerCount()).toBe(0);
