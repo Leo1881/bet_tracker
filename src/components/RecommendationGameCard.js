@@ -301,6 +301,7 @@ function RecommendationGameCard({
   const form = rec.recentFormData;
   const show = hero?.recommendation?.bet && (!filterTicketReady || isTicketReady(hero));
   const explanation = show ? explainPick(rec, hero, candidates) : null;
+  const shadow = rec.avoidShadow?.pick;
   const avoid = hero?.recommendation?.bet === "AVOID";
   const ready = isTicketReady(hero);
   const score = hero?.recommendation?.modelScore ?? rec.confidence ?? hero?.recommendation?.confidence;
@@ -463,6 +464,13 @@ function RecommendationGameCard({
           </div>}
           <b>{avoid ? "Why skip it?" : "Why this pick?"}</b>
           <p>{avoid ? sections[0][1] : evidence}</p>
+          {avoid && shadow && <details className="pick-note">
+            <summary>Shadow only · Live pick remains AVOID</summary>
+            <p>{shadow.rule === "A" ? "Rule A" : shadow.rule} · {shadow.market} · {shadow.bet}</p>
+            <p>Model score {shadow.score.toFixed(2)} · {shadow.rule === "A"
+              ? `History ${shadow.history} games · Favourite win odds ${shadow.favouriteWinOdds.toFixed(2)}`
+              : `${shadow.gap.toFixed(2)} below minimum`}</p>
+          </details>}
           {review && <div className="pick-note">
             <b>Domestic cup · Tier {review.home} vs Tier {review.away}</b>
             <p>{reviewed.teamForBet} play {review.gap} divisions higher.</p>

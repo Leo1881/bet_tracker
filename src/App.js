@@ -2,6 +2,7 @@ import {sourceNames} from "./utils/teamCategory";
 import {assessStandings} from "./services/standingsService";
 import {standingsIssue} from "./utils/sheet3Snapshot";
 import { prepareBetslipUpload } from "./utils/betslipUpload";
+import { avoidShadow } from "./services/avoidShadowService";
 import { evaluateFixtureRecommendations } from "./services/recommendationEngineService";
 import { parseFinalScore } from "./services/historicalMatchService";
 import { evaluateRecommendationOutcome } from "./services/recommendationOutcomeService";
@@ -1032,6 +1033,7 @@ function App() {
         country: bet.COUNTRY,
         bestBet,
         candidates: rankedBets,
+        avoidShadow: avoidShadow(best, ranked, bet),
         primary,
         secondary,
         tertiary,
@@ -1452,6 +1454,7 @@ function App() {
               effectiveForm: full.effectiveForm,
               recentForm: full.recentFormData,
               candidates: full.candidates,
+              avoidShadow: full.avoidShadow,
               rankingChange: full.bestBet?.rankingChange ?? null,
               blacklist: full.blacklistWarning,
               upstream: result.recommendation,
