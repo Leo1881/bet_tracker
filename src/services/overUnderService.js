@@ -48,13 +48,16 @@ export function evaluateOverUnder(matches,bet,wilson,config=goalDefaults){
   // Correlated historical components are not independent observations.
   // Missing contextual components retain the historical baseline.
   const confidence=Math.min(100,(0.65*historical+0.20*(scoring??historical)+0.10*(recentScoring??historical)+0.05*(leagueScore??historical))*(evidence.fallback?0.95:1));
+  // Keep the full evidence for analysis. Only the v4 replay can select Under.
+  const analysisOnly = direction === "UNDER" && !config.includeUnder;
   const marketReasons = [
+    ...(analysisOnly ? [{id:"under-analysis-only", reason:"Under markets are for analysis only"}] : []),
     ...(blocked ? [{id: "over-15-scoring", reason: "Both teams average below 1.5 goals scored"}] : []),
     ...(missing ? [{id: "missing-team-history", reason: "No team scoring evidence"}] :
       total < config.minSample ? [{id: "historical-minimum", reason: `Requires at least ${config.minSample} unique fixtures`}] : []),
     ...(total > 0 && base < config.minWilson ? [{id: "wilson-minimum", reason: `Historical Wilson lower bound is below ${config.minWilson}%`}] : []),
   ];
-  const eligible=!blocked&&!missing&&total>=config.minSample&&base>=config.minWilson;
+  const eligible=marketReasons.length===0;
   return {components,effectiveWeights,unavailableReasons,coverage,marketReasons,scoringSamples:{home:home.total,away:away.total,recentHome:hr.total,recentAway:ar.total},fallbackMultiplier:evidence.fallback?0.95:1,leagueSample:leagueRows.length,oneSidedScoring:oneSided,evidenceSource:`Home: ${evidence.home.source}; away: ${evidence.away.source}`,bet:direction+" "+line,line,direction,hits,successRate,wilsonWinRate:total?base:null,confidence,eligible,mandatoryRejected:blocked,value:null,reason:marketReasons.map(item => item.reason).join(". ") || "Eligible"};
  }));
  const selected=candidates.filter(c=>c.eligible).sort((a,b)=>b.confidence-a.confidence)[0]||null;

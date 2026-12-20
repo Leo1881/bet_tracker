@@ -1,5 +1,5 @@
 import { buildHistoricalMatchHistory } from "./historicalMatchService";
-import { evaluateFixtureRecommendations } from "./recommendationEngineService";
+import { evaluateFixtureRecommendations, evaluateBaseline } from "./recommendationEngineService";
 import { replayRecommendationEngine } from "./recommendationBacktestService";
 
 const fixture = {DATE: "2026-12-25", COUNTRY: "X", LEAGUE: "Cup", HOME_TEAM: "A", AWAY_TEAM: "B"};
@@ -124,9 +124,10 @@ test("BV02: the model returns exactly zero at the Wilson zero-hit boundary", () 
   expect(recommendation.modelScore).toBe(0);
 });
 
-test.each([[false, "12"], [true, "Under 4.5"]])("favourite cover becomes primary in the live ranking (draw %s)", (draw, original) => {
+test("favourite cover becomes primary above 12 in the live ranking", () => {
+  const original = "12";
   const rows = twenty.map((row, i) => i === 0 ? result(1, "A", "C", 0, 1)
-    : draw && i === 1 ? result(2, "A", "C", 2, 2) : row);
+    : row);
   const {best, ranked} = evaluate(rows, {...fixture, ODDS1: 1.5, ODDS2: 5});
   expect(best.marketKey).toBe("1X");
   expect(best.rankingChange?.originalMarket).toBe(original);
@@ -189,4 +190,44 @@ test("Hybrid 10 promotes eligible home cover above Over 1.5 in the live engine",
   expect(ranked[0]).toBe(best);
   expect(ranked[1].marketKey).toBe("Over 1.5");
   expect(ranked.filter(card => card.marketKey === "1X")).toHaveLength(1);
+});
+
+test("Under markets retain evidence but cannot enter any live tier", () => {
+  const rows = twenty.map((row,i) => i === 0 ? result(1,"A","C",0,1)
+    : i === 1 ? result(2,"A","C",2,2) : row);
+  const bet = {...fixture, ODDS1:1.5, ODDS2:5};
+  const prior = evaluateBaseline(buildHistoricalMatchHistory(rows).matches,bet);
+  expect(prior.best.rankingChange.originalMarket).toBe("Under 4.5");
+  const live = evaluate(rows,bet);
+  const unders = live.ranked.filter(card => card.marketKey.startsWith("Under"));
+  expect(unders).toHaveLength(4);
+  for (const card of unders) {
+    expect(card.stakeEligible).toBe(false);
+    expect(card.recommendation.eligible).toBe(false);
+    expect(card.rejectionDetails.map(reason => reason.id)).toContain("under-analysis-only");
+    const previous = prior.ranked.find(c => c.marketKey === card.marketKey);
+    for (const field of ["modelScore","successRate","wilsonWinRate","totalGames","hits"]) {
+      expect(card.recommendation[field]).toEqual(previous.recommendation[field]);
+    }
+  }
+  expect(live.best.stakeEligible).toBe(true);
+  expect(live.best.marketKey).not.toMatch(/^Under/);
+  expect(live.overUnderRecommendation.bet).not.toMatch(/^UNDER/);
+});
+
+test("removing Under promotes the next qualifying Home or Away pick", () => {
+  const rows = twenty.map((_,i) => result(i+1,"A","B",i%2===0?1:0,i%2===0?0:1));
+  const prior = evaluateBaseline(buildHistoricalMatchHistory(rows).matches,fixture);
+  expect(prior.best.marketKey).toMatch(/^Under/);
+  expect(evaluate(rows).best.marketKey).toBe("12");
+});
+
+test("Under-only qualifying evidence yields AVOID while retaining all 13 candidates", () => {
+  const rows = twenty.map((_,i) => result(i+1,"A","B",i%3===0?1:0,i%3===1?1:0));
+  const prior = evaluateBaseline(buildHistoricalMatchHistory(rows).matches,fixture);
+  expect(prior.best.marketKey).toMatch(/^Under/);
+  const live = evaluate(rows);
+  expect(live.best.recommendation.bet).toBe("AVOID");
+  expect(live.ranked).toHaveLength(13);
+  expect(live.ranked.some(c => c.stakeEligible)).toBe(false);
 });

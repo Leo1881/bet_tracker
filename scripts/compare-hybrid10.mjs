@@ -18,8 +18,7 @@ const {importSheetsFixtureGrid} = await import("../src/utils/sheetsFixtureImport
 const {categoryLabels,teamCategory} = await import("../src/utils/teamCategory.js");
 const {normalizeFixtureDate} = await import("../src/utils/fixtureDate.js");
 const {buildHistoricalMatchHistory,fixtureKey} = await import("../src/services/historicalMatchService.js");
-const {evaluateBaseline} = await import("../src/services/recommendationEngineService.js");
-const {applyHybrid10} = await import("../src/services/hybrid10Service.js");
+const {evaluateBaseline,evaluateFixtureRecommendations} = await import("../src/services/recommendationEngineService.js");
 const {evaluateRecommendationOutcome} = await import("../src/services/recommendationOutcomeService.js");
 
 async function load() {
@@ -66,15 +65,18 @@ function compare({rows,runs}) {
   const {matches} = buildHistoricalMatchHistory(rows.map(categoryLabels));
   const results = new Map(matches.map(m => [fixtureKey(m),m]));
   const changes = [];
-  let skipped=0, pending=0, avoid=0, evaluated=0, before=0, after=0, saved=0, lost=0;
+  let skipped=0, pending=0, saved=0, lost=0, avoidedWins=0, avoidedLosses=0;
+  const totals = ["Current v4","Hybrid 10 without Under"].map(engine =>
+    ({engine,wins:0,losses:0,avoid:0}));
   for (const run of runs) {
     const input = {...run.sheet3,BET_ID:run.bet_id,DATE:run.date};
     const options = categories.get(identity(input));
     const category = teamCategory(input.TEAM_CATEGORY) || (options?.size === 1 && [...options][0]);
     if (!category || !normalizeFixtureDate(input.DATE)) { skipped++; continue; }
     const bet = categoryLabels({...input,...run.form,TEAM_CATEGORY:category,recommendation:run.upstream});
-    const baseline = evaluateBaseline(matches.filter(m => m.normalizedDate < run.cutoff),bet,undefined,run.cutoff);
-    const hybrid = applyHybrid10(baseline);
+    const history = matches.filter(m => m.normalizedDate < run.cutoff);
+    const baseline = evaluateBaseline(history,bet,undefined,run.cutoff);
+    const hybrid = evaluateFixtureRecommendations(history,bet,undefined,run.cutoff);
     const result = results.get(fixtureKey(bet));
     const original = baseline.best.recommendation.bet;
     const pick = hybrid.best.recommendation.bet;
@@ -83,17 +85,24 @@ function compare({rows,runs}) {
     if (original !== pick) changes.push({id:run.id, game:bet.HOME_TEAM+" vs "+bet.AWAY_TEAM,
       original,pick, before:a, after:b});
     if (!result) { pending++; continue; }
-    if (original === "AVOID") { avoid++; continue; }
-    if (a === null || b === null) { skipped++; continue; }
-    evaluated++;
-    before += Number(a);
-    after += Number(b);
-    if (!a && b) saved++;
-    if (a && !b) lost++;
+    if ((a === null && original !== "AVOID") || (b === null && pick !== "AVOID")) {
+      skipped++;
+      continue;
+    }
+    [a,b].forEach((value,index) => {
+      totals[index][value === null ? "avoid" : value ? "wins" : "losses"]++;
+    });
+    if (a === false && b === true) saved++;
+    if (a === true && b === false) lost++;
+    if (a === true && b === null) avoidedWins++;
+    if (a === false && b === null) avoidedLosses++;
   }
-  console.log("Original pre-match snapshots",runs.length,{skipped,pending,avoid,evaluated,saved,lost});
-  console.table([["Current v4",before],["Hybrid 10 reconstruction",after]].map(([engine,wins]) =>
-    ({engine,wins,losses:evaluated-wins,accuracy:evaluated?(100*wins/evaluated).toFixed(2)+"%":"—"})));
+  console.log("Original pre-match snapshots",runs.length,{skipped,pending,saved,lost,avoidedWins,avoidedLosses});
+  const percent = (n,total) => total ? (100*n/total).toFixed(2)+"%" : "—";
+  console.table(totals.map(row => {
+    const evaluated = row.wins + row.losses;
+    return {...row,evaluated,accuracy:percent(row.wins,evaluated),coverage:percent(evaluated,evaluated+row.avoid)};
+  }));
   if (changes.length) console.table(changes);
 }
 

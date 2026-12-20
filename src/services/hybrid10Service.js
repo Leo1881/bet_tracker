@@ -1,13 +1,12 @@
-// Reconstructed from the six observed transitions. The original calibration
+// Reconstructed from the remaining observed transitions. The original calibration
 // code was unavailable. Use stronger prior evidence as a conservative gate.
-export const hybridVersion = "recommendation-v5@hybrid10-reconstructed";
+export const hybridVersion = "recommendation-v5@hybrid10-no-under";
 
 function alternatives(best) {
   if (best.marketKey === "SW") {
     if (best.recommendation.side === "home") return ["1X", "Over 1.5"];
     if (best.recommendation.side === "away") return ["12"];
   }
-  if (best.marketKey === "Under 4.5") return ["1X", "X2"];
   if (best.marketKey === "Over 1.5") return ["1X"];
   return [];
 }

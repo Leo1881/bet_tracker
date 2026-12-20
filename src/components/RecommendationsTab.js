@@ -589,7 +589,8 @@ const RecommendationsTab = ({
           if (overConf > (best?.confidence ?? 0)) best = { line, dir: "Over", confidence: overConf };
           if (underConf > (best?.confidence ?? 0)) best = { line, dir: "Under", confidence: underConf };
         }
-        if (best) {
+        // Suppress Under hints without promoting a weaker Over hint.
+        if (best?.dir === "Over") {
           ouHint = `${best.dir} ${best.line}`;
           ouConfidence = best.confidence;
         }
@@ -1620,7 +1621,7 @@ const RecommendationsTab = ({
                     const awayO25 = row.awayStats?.awayOver2_5Rate ?? row.awayStats?.over2_5Rate ?? 0;
                     const homeStr = row.homeStats ? `${homeScored.toFixed(1)} · ${homeO25.toFixed(0)}%` : "—";
                     const awayStr = row.awayStats ? `${awayScored.toFixed(1)} · ${awayO25.toFixed(0)}%` : "—";
-                    const ouColor = row.ouHint?.startsWith("Over") ? "text-green-400" : row.ouHint?.startsWith("Under") ? "text-amber-400" : "text-gray-400";
+                    const ouColor = row.ouHint?.startsWith("Over") ? "text-green-400" : "text-gray-400";
                     const ouDisplay = row.ouConfidence != null ? `${row.ouHint} (${row.ouConfidence.toFixed(0)}%)` : row.ouHint;
                     return (
                       <tr key={idx} className="hover:bg-white/5">

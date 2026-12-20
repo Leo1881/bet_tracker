@@ -306,11 +306,11 @@ export const analyzeOverUnder = (
     };
   } else if (combinedAvgGoals <= 1.5) {
     return {
-      recommendation: "Under 2.5 Goals",
+      recommendation: "No clear trend",
       reasoning: `Combined average: ${combinedAvgGoals.toFixed(
         1
       )} goals per game (${totalGames} games analyzed)`,
-      confidence: Math.min(8, Math.max(4, (3 - combinedAvgGoals) * 2)),
+      confidence: 0,
     };
   } else {
     return {

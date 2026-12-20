@@ -6,7 +6,7 @@ function card(marketKey, wilsonWinRate, side) {
 
 test.each([
   ["SW","home","1X"], ["SW","home","Over 1.5"], ["SW","away","12"],
-  ["Under 4.5",null,"1X"], ["Under 4.5",null,"X2"], ["Over 1.5",null,"1X"],
+  ["Over 1.5",null,"1X"],
 ])("promotes %s %s to %s once and preserves every candidate", (market,side,target) => {
   const best = card(market,65,side);
   const alternative = card(target,72);

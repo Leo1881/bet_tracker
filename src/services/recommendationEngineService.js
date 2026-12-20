@@ -9,7 +9,7 @@ import { teamEvidence, preferredTeamSample } from "./teamEvidenceService";
 import { assessStandings } from "./standingsService";
 import { evaluateDoubleChance } from "./doubleChanceService";
 import { evaluateDoubleChance12 } from "./doubleChance12Service";
-import { evaluateOverUnder } from "./overUnderService";
+import { evaluateOverUnder, goalDefaults } from "./overUnderService";
 import { getEarlySeasonInfo } from "./earlySeasonService";
 import { assessCandidate, selectBest } from "./finalSelectionService";
 
@@ -125,8 +125,8 @@ function analyzeDoubleChance12(matches, bet, form) {
   };
 }
 
-function analyzeOverUnder(matches, bet) {
-  const a = evaluateOverUnder(matches, bet, calculateWilsonScore);
+function analyzeOverUnder(matches, bet, includeUnder) {
+  const a = evaluateOverUnder(matches, bet, calculateWilsonScore, {...goalDefaults, includeUnder});
   const fmt = v => v === null ? "unavailable" : v.toFixed(2);
   const details = `Home scored/conceded ${fmt(a.home.scored)}/${fmt(a.home.conceded)}; away ${fmt(a.away.scored)}/${fmt(a.away.conceded)}. Estimated total ${fmt(a.estimatedGoals)}; recent selected-fixture estimate ${fmt(a.recentEstimate)}. ${a.candidates[0].mandatoryRejected ? a.candidates[0].reason+". " : ""}Actual goal-market odds unavailable.`;
   if (!a.selected) return {bet:"No clear trend",confidence:0,avgGoals:a.avgGoals,totalGames:a.total,alternatives:a.candidates,reasoning:"No eligible goal line. "+details};
@@ -138,10 +138,15 @@ function analyzeOverUnder(matches, bet) {
 
 // The live UI and historical replay share market assessment and final selection.
 export function evaluateFixtureRecommendations(...args) {
-  return applyHybrid10(evaluateBaseline(...args));
+  return applyHybrid10(evaluateMarkets(false, ...args));
 }
 
-export function evaluateBaseline(history, bet, isTeamBlacklisted = () => false, asOf = null) {
+// Preserve the previous v4 policy for read-only comparisons.
+export function evaluateBaseline(...args) {
+  return evaluateMarkets(true, ...args);
+}
+
+function evaluateMarkets(includeUnder, history, bet, isTeamBlacklisted = () => false, asOf = null) {
   const {HOME_TEAM: homeTeam, AWAY_TEAM: awayTeam} = bet;
   const targetDate = normalizeFixtureDate(bet.DATE, bet.BET_ID);
   const category = teamCategory(bet.TEAM_CATEGORY);
@@ -232,7 +237,7 @@ export function evaluateBaseline(history, bet, isTeamBlacklisted = () => false, 
   const straightWinRecommendation = analyzeStraightWin(bet, recentFormData, matches);
 
   const doubleChanceRecommendation = analyzeDoubleChance(matches, bet, recentFormData);
-  const overUnderRecommendation = analyzeOverUnder(matches, bet);
+  const overUnderRecommendation = analyzeOverUnder(matches, bet, includeUnder);
   const doubleChance12Recommendation = analyzeDoubleChance12(matches, bet, recentFormData);
 
   const blocked = bet.recommendation?.includes("Avoid") === true;
