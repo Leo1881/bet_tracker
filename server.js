@@ -964,7 +964,17 @@ app.get("/api/betslip-recommendations/tier-accuracy", async (req, res) => {
       AND ($1::date IS NULL OR f.fixture_date >= $1)
       AND ($2::date IS NULL OR f.fixture_date <= $2)
       ORDER BY r.id`, [filters.from || null, filters.to || null]);
-    res.json(buildPredictionAccuracy(rows, filters));
+    const report = buildPredictionAccuracy(rows, filters);
+    if (filters.engine) {
+      const {rows: [activity]} = await pool.query(
+        `SELECT count(DISTINCT s.fixture_id) FILTER (WHERE p.is_original)::int AS originals,
+                count(DISTINCT s.fixture_id) FILTER (WHERE NOT p.is_original)::int AS repeats
+         FROM fixture_prediction_runs p JOIN fixture_input_snapshots s ON s.id=p.snapshot_id
+         WHERE p.prediction->>'engine_version'=$1
+           AND COALESCE(p.prediction->>'capture_kind','live')='live'`, [filters.engine]);
+      report.activity = activity;
+    }
+    res.json(report);
   } catch (error) {
     console.error("Error fetching tier accuracy:", error);
     res.status(500).json({error: "Failed to load prediction accuracy."});

@@ -1,3 +1,4 @@
+import {hybridVersion} from "../services/hybrid10Service";
 import { useEffect, useState } from "react";
 import { TabContentSkeleton } from "./SkeletonLoader";
 import ErrorDisplay from "./ErrorDisplay";
@@ -8,7 +9,7 @@ const outcomeLabels = {
   correct: "Correct", incorrect: "Incorrect", push: "Push", pending: "Awaiting final score", unscorable: "Could not score",
 };
 const emptyFilters = {from: "", to: "", market: "", engine: ""};
-const engineLabel = engine => engine === "recommendation-v5@hybrid10-no-under"
+const engineLabel = engine => engine === hybridVersion
   ? "Hybrid 10 (v5, no Under)" : engine.replace(/^recommendation-/, "");
 const rate = value => value == null ? "—" : `${value.toFixed(1)}%`;
 const fraction = (correct, total) => total ? `${rate(100 * correct / total)} (${correct}/${total})` : "—";
@@ -32,6 +33,9 @@ export default function PredictionAccuracyTab() {
         const response = await fetch(`/api/betslip-recommendations/tier-accuracy?${params}`, {signal: controller.signal});
         if (!response.ok) throw new Error("Failed to load prediction accuracy.");
         const next = await response.json();
+        if (!Array.isArray(next.engines) || (request.engine && !next.activity)) {
+          throw new Error("Restart the updated backend to load engine versions, then refresh this page.");
+        }
         if (!controller.signal.aborted) setReport(next);
       } catch (err) {
         if (!controller.signal.aborted) setError(err.message);
@@ -83,7 +87,8 @@ export default function PredictionAccuracyTab() {
         <select className="tracker-control" value={draft.engine}
           onChange={event => setDraft({...draft, engine: event.target.value})}>
           <option value="">All versions</option>
-          {report?.engines?.map(engine => <option key={engine} value={engine}>{engineLabel(engine)}</option>)}
+          <option value={hybridVersion}>{engineLabel(hybridVersion)}</option>
+          {report?.engines?.filter(engine => engine !== hybridVersion).map(engine => <option key={engine} value={engine}>{engineLabel(engine)}</option>)}
         </select>
       </label>
       <div className="flex flex-wrap gap-2">
@@ -95,17 +100,26 @@ export default function PredictionAccuracyTab() {
 
     {loading ? <TabContentSkeleton lines={3} /> :
       error ? <ErrorDisplay message={error} onRetry={refresh} title="Failed to load accuracy data" variant="inline" /> :
-      report && <AccuracyReport report={report} onPage={page => setRequest(previous => ({...previous, page}))} />}
+      report && <AccuracyReport engine={request.engine} report={report} onPage={page => setRequest(previous => ({...previous, page}))} />}
   </section>;
 }
 
-function AccuracyReport({report, onPage}) {
+function AccuracyReport({report, engine, onPage}) {
   const primary = report.primary;
   const marketRows = report.markets.filter(market => primary.byMarket[market]).map(market => {
     const stats = primary.byMarket[market];
     return {key: market, values: [market, stats.correct, stats.incorrect, stats.total, rate(stats.accuracy)]};
   });
   return <div className="space-y-5">
+    {report.activity && <section className="tracker-card">
+      <h4 className="font-semibold">{engineLabel(engine)} · Saved live runs across all dates and markets</h4>
+      <p className="text-sm text-gray-200">Fixtures with original runs: {report.activity.originals} · Fixtures with repeat runs: {report.activity.repeats}</p>
+      <p className="mt-1 text-sm text-gray-300">
+        {!report.activity.originals && !report.activity.repeats && !report.engines.includes(engine)
+          ? "No saved live runs found for this version. Check which version uploaded the betslip."
+          : "Accuracy counts the original live pick for each fixture. Repeat runs keep the original pick and its engine unchanged."}
+      </p>
+    </section>}
     <section className="tracker-card">
       <h4 className="font-semibold">Primary recommendation accuracy</h4>
       <p className="my-1 text-4xl font-bold tabular-nums text-white">{rate(primary.accuracy)}</p>
