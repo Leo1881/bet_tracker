@@ -9,13 +9,13 @@ const fields = {
 const alternatives = ["secondary", "tertiary", "bestBet", "ai"];
 const pageSize = 25;
 
-function accuracyFilters({from = "", to = "", market = "", page = "1"}) {
+function accuracyFilters({from = "", to = "", market = "", engine = "", page = "1"}) {
   const date = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
     !value.startsWith("0000-") && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
-  if ((from !== "" && !date(from)) || (to !== "" && !date(to)) || (from && to && from > to) ||
+  if (typeof engine !== "string" || (from !== "" && !date(from)) || (to !== "" && !date(to)) || (from && to && from > to) ||
       (market !== "" && !markets.includes(market)) || typeof page !== "string" ||
       !/^[1-9]\d*$/.test(page) || !Number.isSafeInteger(Number(page))) return null;
-  return {from, to, market, page: Number(page)};
+  return {from, to, market, engine, page: Number(page)};
 }
 
 function finalScore(value) {
@@ -54,7 +54,12 @@ function buildPredictionAccuracy(rows, filters) {
     total: 0, primaryCorrect: 0, alternativeCorrect: 0, alternativeOnly: 0, primaryOnly: 0,
   }]));
   const details = [];
+  const engines = new Set();
+  const byEngine = new Map();
   for (const {row, scores, outcomeRecorded, ai} of fixturesFromRows(rows)) {
+    const engine = row.engine_version?.trim() || "Legacy / unversioned";
+    engines.add(engine);
+    if (filters.engine && filters.engine !== engine) continue;
     if ((filters.from && row.date < filters.from) || (filters.to && row.date > filters.to)) continue;
     const score = scores.size === 1 ? scores.values().next().value : null;
     const picks = {};
@@ -77,6 +82,10 @@ function buildPredictionAccuracy(rows, filters) {
       tier.byMarket[market][outcome]++;
     }
     const primary = picks.primary?.outcome;
+    if (primary) {
+      if (!byEngine.has(engine)) byEngine.set(engine, counts());
+      byEngine.get(engine)[primary]++;
+    }
     for (const key of alternatives) {
       const alternative = picks[key]?.outcome;
       if (!["correct", "incorrect"].includes(primary) || !["correct", "incorrect"].includes(alternative)) continue;
@@ -101,6 +110,9 @@ function buildPredictionAccuracy(rows, filters) {
   const page = Math.min(filters.page, pages);
   details.sort((a, b) => b.date.localeCompare(a.date) || String(a.id).localeCompare(String(b.id)));
   return {
+    engines: [...engines].sort().reverse(),
+    byEngine: [...byEngine].map(([engine, stats]) => ({engine, ...summarize(stats)}))
+      .sort((a, b) => b.engine.localeCompare(a.engine)),
     ...packed, markets, pairs, page, pages, fixtureCount: details.length,
     totalBets: packed.primary.total + packed.secondary.total + packed.tertiary.total,
     fixtures: details.slice((page - 1) * pageSize, page * pageSize),

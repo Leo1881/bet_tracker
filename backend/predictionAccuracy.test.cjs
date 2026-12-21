@@ -69,3 +69,23 @@ test("scores alone cannot settle a pick and a confirmed duplicate counts once", 
   assert.equal(primary.correct, 1);
   assert.equal(primary.total, 1);
 });
+
+test("groups original picks by engine and filters all tiers before pagination", () => {
+  const engine = "recommendation-v5@hybrid10-no-under";
+  const hybrid = fixture("h", "", {engine_version: "other", original_prediction: {
+    engine_version: engine, primary_recommendation: "1X", secondary_recommendation: "X2",
+  }});
+  const rows = [hybrid, hybrid, {...hybrid, fixture_id: "pending", fixture_confirmed: false},
+    ...Array.from({length: 30}, (_, i) => fixture(String(i), "X2"))];
+  const all = buildPredictionAccuracy(rows, accuracyFilters({}));
+  assert.equal(all.primary.total, 31);
+  assert.equal(all.byEngine.find(x => x.engine === "Legacy / unversioned").incorrect, 30);
+  const only = buildPredictionAccuracy(rows, accuracyFilters({engine, market: "Double Chance"}));
+  assert.equal(only.engines.length, 2);
+  assert.equal(only.byEngine.length, 1);
+  assert.equal(only.byEngine[0].accuracy, 100);
+  assert.equal(only.primary.pending, 1);
+  assert.equal(only.secondary.incorrect, 1);
+  assert.equal(only.fixtures.length, 2);
+  assert.equal(accuracyFilters({engine: [engine]}), null);
+});

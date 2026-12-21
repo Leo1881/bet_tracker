@@ -7,7 +7,9 @@ const labels = {primary: "Primary", secondary: "Secondary", tertiary: "Tertiary"
 const outcomeLabels = {
   correct: "Correct", incorrect: "Incorrect", push: "Push", pending: "Awaiting final score", unscorable: "Could not score",
 };
-const emptyFilters = {from: "", to: "", market: ""};
+const emptyFilters = {from: "", to: "", market: "", engine: ""};
+const engineLabel = engine => engine === "recommendation-v5@hybrid10-no-under"
+  ? "Hybrid 10 (v5, no Under)" : engine.replace(/^recommendation-/, "");
 const rate = value => value == null ? "—" : `${value.toFixed(1)}%`;
 const fraction = (correct, total) => total ? `${rate(100 * correct / total)} (${correct}/${total})` : "—";
 
@@ -61,7 +63,7 @@ export default function PredictionAccuracyTab() {
       <button type="button" className="tracker-button" onClick={refresh} disabled={loading}>Refresh</button>
     </div>
 
-    <form onSubmit={applyFilters} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.4fr_auto] xl:items-end">
+    <form onSubmit={applyFilters} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.2fr_1.5fr_auto] xl:items-end">
       <label className="min-w-0 text-sm">Fixture date from
         <input type="date" className="tracker-control" value={draft.from}
           onChange={event => setDraft({...draft, from: event.target.value})} />
@@ -75,6 +77,13 @@ export default function PredictionAccuracyTab() {
           onChange={event => setDraft({...draft, market: event.target.value})}>
           <option value="">All markets</option>
           {report?.markets.map(market => <option key={market}>{market}</option>)}
+        </select>
+      </label>
+      <label className="min-w-0 text-sm">Engine version
+        <select className="tracker-control" value={draft.engine}
+          onChange={event => setDraft({...draft, engine: event.target.value})}>
+          <option value="">All versions</option>
+          {report?.engines?.map(engine => <option key={engine} value={engine}>{engineLabel(engine)}</option>)}
         </select>
       </label>
       <div className="flex flex-wrap gap-2">
@@ -109,6 +118,12 @@ function AccuracyReport({report, onPage}) {
       </dl>
       <p className="mt-2 text-xs text-gray-400">Pushes, picks awaiting a final score, and picks that could not be scored are excluded from accuracy.</p>
     </section>
+
+    {!!report.byEngine?.length && <ScoringTable title="Primary accuracy by engine version"
+      headers={["Engine", "Correct", "Incorrect", "Settled", "Awaiting score", "Accuracy"]}
+      rows={report.byEngine.map(stats => ({key: stats.engine, values: [
+        engineLabel(stats.engine), stats.correct, stats.incorrect, stats.total, stats.pending, rate(stats.accuracy),
+      ]}))} />}
 
     {!!marketRows.length && <ScoringTable title="Primary accuracy by market"
       headers={["Market", "Correct", "Incorrect", "Settled", "Accuracy"]} rows={marketRows} />}
