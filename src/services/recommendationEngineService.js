@@ -1,4 +1,4 @@
-import {applyHybrid10} from "./hybrid10Service";
+import {applyHybrid10, hybridVersion} from "./hybrid10Service";
 import {teamCategory} from "../utils/teamCategory";
 import { applyLeagueMarkets } from "./leagueMarketService";
 import { cupReview } from "./cupTierService";
@@ -138,7 +138,7 @@ function analyzeOverUnder(matches, bet, includeUnder) {
 
 // The live UI and historical replay share market assessment and final selection.
 export function evaluateFixtureRecommendations(...args) {
-  return applyHybrid10(evaluateMarkets(false, ...args));
+  return {...applyHybrid10(evaluateMarkets(false, ...args)), engineVersion: hybridVersion};
 }
 
 // Preserve the previous v4 policy for read-only comparisons.

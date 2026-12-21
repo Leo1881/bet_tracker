@@ -935,7 +935,7 @@ function App() {
       const league = bet.LEAGUE;
 
       const {
-        ranked, best, earlySeasonInfo, recentFormData,
+        engineVersion, ranked, best, earlySeasonInfo, recentFormData,
         straightWinRecommendation, doubleChanceRecommendation,
         doubleChance12Recommendation, overUnderRecommendation,
       } = evaluateFixtureRecommendations(historicalMatchHistory.matches, bet, isTeamBlacklisted, analysisDay);
@@ -1018,6 +1018,7 @@ function App() {
       const table = assessStandings(bet);
       return {
         team_category: bet.TEAM_CATEGORY,
+        engineVersion,
         sourceRow: bet.id,
         winOdds: [bet.ODDS1, bet.ODDS2],
         standingsContext: table.direction == null ? null : {
@@ -1505,7 +1506,7 @@ function App() {
             risk_classification: full.bestBet?.riskLevel,
             evidence_classification: full.bestBet?.evidenceRisk,
             score_evidence: full.bestBet?.recommendation?.scoreEvidence,
-            engine_version: hybridVersion,
+            engine_version: full.engineVersion,
             loss_rules_applied: (full.lossRuleNotes || []).length > 0,
           };
         })
@@ -1531,12 +1532,15 @@ function App() {
       if (analysisResults.some(row => String(row.BET_ID ?? '').trim() !== String(betId).trim())) throw new Error('Analysis contains mixed betslip IDs. Upload cancelled.');
       const recommendations = buildUploadRows();
       if (recommendations.length !== analysisResults.length) throw new Error('Some analysis rows have no matching recommendation; upload cancelled.');
+      if (recommendations.some(row => row.engine_version !== hybridVersion)) {
+        throw new Error("Run Fetch & Analyze New Bets to generate fresh Hybrid 10 picks before saving.");
+      }
       const upload = prepareBetslipUpload(recommendations, betId, {generatedAt: recommendationsGeneratedAt});
       const past = upload.lateOriginal + upload.retrospective;
       const pastWarning = past
         ? `\n\nConfirm saving ${past} past fixtures: ${upload.lateOriginal} late original and ${upload.retrospective} retrospective. Past captures are excluded from prospective accuracy.`
         : "";
-      if (!window.confirm(`Upload ${upload.rows.length} recommendations and Sheet3 snapshots for betslip ${betId}? Existing records will be kept.${pastWarning}`)) return;
+      if (!window.confirm(`Upload ${upload.rows.length} Hybrid 10 recommendations and Sheet3 snapshots for betslip ${betId}? Existing records will be kept.${pastWarning}`)) return;
       const response = await fetch("/api/betslip-recommendations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2695,6 +2699,7 @@ function App() {
                   generatePDFReport={generatePDFReport}
                   saveBetslipToDb={saveBetslipToDb}
                   isSavingBetslip={isSavingBetslip}
+                  hybridReady={Boolean(betRecommendations.length && betRecommendations.every(row => row.engineVersion === hybridVersion))}
                   uploadStatus={uploadStatus}
                   analysisResults={analysisResults}
                 />

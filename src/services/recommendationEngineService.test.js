@@ -199,6 +199,7 @@ test("Under markets retain evidence but cannot enter any live tier", () => {
   const prior = evaluateBaseline(buildHistoricalMatchHistory(rows).matches,bet);
   expect(prior.best.rankingChange.originalMarket).toBe("Under 4.5");
   const live = evaluate(rows,bet);
+  expect(live.engineVersion).toBe("recommendation-v5@hybrid10-no-under");
   const unders = live.ranked.filter(card => card.marketKey.startsWith("Under"));
   expect(unders).toHaveLength(4);
   for (const card of unders) {

@@ -6,13 +6,18 @@ const BetAnalysisTab = ({
   generatePDFReport,
   saveBetslipToDb,
   isSavingBetslip,
+  hybridReady,
   uploadStatus,
   analysisResults,
 }) => {
   return (
     <section aria-label="Betslip analysis and upload" className="mb-6">
       <h4 className="mb-4 font-semibold text-white">Betslip actions</h4>
-      {/* Fetch and Analyze Button */}
+      <p className="mb-3 text-sm text-gray-200" role="status">
+        {analysisResults?.length && !isAnalyzing
+          ? (hybridReady ? "Generated with Hybrid 10 · Under markets excluded" : "Run Fetch & Analyze New Bets for fresh Hybrid 10 picks.")
+          : "Active engine · Hybrid 10 · Under markets excluded"}
+      </p>
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <button
           onClick={analyzeNewBets}
