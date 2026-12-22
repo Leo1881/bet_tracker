@@ -102,7 +102,7 @@ export function prepareTopTeamsReport(selections, blacklist = []) {
     }
     for (const venue of positions) {
       const name = venue === "home" ? home : away;
-      const key = JSON.stringify([country, league, normalize(name)]);
+      const key = topTeamKey(country, league, name);
       if (!teams.has(key)) {
         teams.set(key, {key, name, country, league, countryLabel, leagueLabel, markets: new Map()});
       }
@@ -210,4 +210,17 @@ export function limitTopTeams(ranked, sort, limit) {
   const direction = sort.direction === "asc" ? 1 : -1;
   const sorted = [...ranked].sort((a, b) => direction * compareText(value(a), value(b)) || a.rank - b.rank);
   return limit === null ? sorted : sorted.slice(0, limit);
+}
+
+export function topTeamKey(country, league, name) {
+  return JSON.stringify([country, league, name].map(normalize));
+}
+
+export function topTeamBadges(selections, blacklist) {
+  const report = prepareTopTeamsReport(selections, blacklist);
+  const {ranked} = rankTopTeams(report, topTeamsDefaults);
+  const visible = limitTopTeams(ranked, topTeamsDefaultSort, topTeamsDefaults.limit);
+  return new Map(visible.map(({team, rank, market, stats}) => [
+    team.key, {rank, market: market.label, wins: stats.wins, sample: stats.sample, winRate: stats.winRate},
+  ]));
 }

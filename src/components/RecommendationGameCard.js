@@ -1,3 +1,4 @@
+import {topTeamKey} from "../services/topTeamsReportService";
 import {sampleLabel} from "../services/recommendationEvidenceService";
 import {isTicketReady, ticketReadinessReasons} from "../services/finalSelectionService";
 import React from "react";
@@ -279,6 +280,7 @@ const SofaEnrichPanel = ({ sofaEnrich }) => {
  * Single recommendation card (stake pick + details + AI).
  */
 function RecommendationGameCard({
+  badges,
   rec,
   recKey,
   expanded,
@@ -333,6 +335,15 @@ function RecommendationGameCard({
         {status && <span className="pick-status" data-verdict={status} title={verdict?.reason}>{status}</span>}
       </header>
       <div className="pick-badges">
+            {[rec.home_team, rec.away_team].map((name, side) => {
+              const entry = badges?.get(topTeamKey(rec.country, rec.league, name));
+              if (!entry) return null;
+              const {rank, market, wins, sample, winRate} = entry;
+              return <span key={side} className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-2 py-1 text-xs text-amber-100"
+                title="Default Top Teams ranking · Best market across all venues · Settled picks">
+                <strong>🏆 {name} #{rank}</strong> · {market} · {winRate.toFixed(1)}% ({wins}/{sample} picks won)
+              </span>;
+            })}
             {sofaEnrich && (
               <span
                 className={`px-1.5 py-0.5 rounded text-[11px] border ${

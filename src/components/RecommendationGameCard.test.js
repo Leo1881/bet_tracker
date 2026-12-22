@@ -107,3 +107,10 @@ test("shows the league bonus and the original selection's draw warning together"
   expect(screen.getByText(/League warning · Home Win/)).toBeInTheDocument();
   expect(screen.getByText(/Draws accounted for 3 of your 5 losses/)).toBeInTheDocument();
 });
+
+test("team badges identify the ranked side and settled market record", () => {
+  const badges = new Map([['["x","cup","beta"]', {rank:3, market:"Over 1.5", wins:18, sample:20, winRate:90}]]);
+  render(<RecommendationGameCard rec={{...match, home_team:"Alpha", away_team:"Beta"}} badges={badges} />);
+  expect(screen.getByText("🏆 Beta #3").parentElement).toHaveTextContent("Over 1.5 · 90.0% (18/20 picks won)");
+  expect(screen.queryByText(/🏆 Alpha/)).toBeNull();
+});

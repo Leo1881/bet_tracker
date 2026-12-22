@@ -1,7 +1,7 @@
 import { prepareDashboardHistory } from "./dashboardService";
 import { getTopTeamsByBestMarket } from "./analyticsService";
 import {
-  limitTopTeams, prepareTopTeamsReport, rankTopTeams, topTeamsDefaults,
+  topTeamBadges, topTeamKey, limitTopTeams, prepareTopTeamsReport, rankTopTeams, topTeamsDefaults,
   topTeamsDefaultSort, topTeamsFilterOptions, topTeamsQualification, wilsonLowerPercent,
 } from "./topTeamsReportService";
 
@@ -173,4 +173,13 @@ test("activity from the opposite venue cannot qualify a goals market", () => {
   expect(rankTopTeams(report, criteria).excluded.inactivity).toBe(1);
   expect(rankTopTeams(report, {...criteria, venue: "away"}).ranked[0].stats.sample).toBe(30);
   expect(rankTopTeams(report, {...criteria, days: null}).ranked[0].stats.sample).toBe(30);
+});
+
+test("badges follow default Top Teams qualification and competition identity", () => {
+  const {selections} = prepareDashboardHistory([...rowsFor(10), ...rowsFor(9, {HOME_TEAM:"B", TEAM_INCLUDED:"B"})]);
+  const badges = topTeamBadges(selections);
+  expect(badges.size).toBe(1);
+  expect(badges.get(topTeamKey("ZA", "Premier", " United "))).toMatchObject({rank:1, wins:10, sample:10, winRate:100});
+  expect(badges.has(topTeamKey("ZA", "Cup", "United"))).toBe(false);
+  expect(badges.has(topTeamKey("ZA", "Premier", "United [Women]"))).toBe(false);
 });

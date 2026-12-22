@@ -1,3 +1,4 @@
+import {topTeamBadges} from "../services/topTeamsReportService";
 import { isTicketReady } from "../services/finalSelectionService";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { getTeamBetWinStats, TEAM_RECORD_COLUMNS } from "../services/teamBetWinStatsService";
@@ -200,6 +201,8 @@ function formatTeamRecordBestSummary(stats, headerLabel) {
 }
 
 const RecommendationsTab = ({
+  selections = [],
+  blacklist,
   betRecommendations,
   scoringAnalysis = [],
   recommendationSortPreference = "confidence",
@@ -207,6 +210,7 @@ const RecommendationsTab = ({
   deduplicatedBets = [],
   analysisTools,
 }) => {
+  const badges = useMemo(() => topTeamBadges(selections, blacklist), [selections, blacklist]);
   const [calibrationByTier, setCalibrationByTier] = useState(null);
   const [calibrationLoading, setCalibrationLoading] = useState(false);
 
@@ -1911,6 +1915,7 @@ const RecommendationsTab = ({
                     const recKey = aiGameKey(rec) || `ticket-${index}`;
                     return (
                       <RecommendationGameCard
+                        badges={badges}
                         key={`ticket-${recKey}`}
                         rec={rec}
                         recKey={recKey}
@@ -1957,6 +1962,7 @@ const RecommendationsTab = ({
                   const onTicket = bestTicketKeySet.has(bestTicketGameKey(rec));
                   return (
                     <RecommendationGameCard
+                      badges={badges}
                       key={`all-${recKey}`}
                       rec={rec}
                       recKey={recKey}
