@@ -22,6 +22,11 @@ test("grades AVOID decisions by the recorded bet outcome and excludes them from 
     await screen.findByRole("option", {name: "slip-1"});
     fireEvent.change(screen.getByRole("combobox"), {target: {value: "slip-1"}});
     const avoid = await screen.findByRole("region", {name: "AVOID recommendations"});
+    const summary = within(screen.getByRole("region", {name: "Betslip summary"}));
+    for (const [label, count] of [["Total Fixtures", "6"], ["Actual Recommendations", "2"], ["AVOID", "4"], ["⏳ Pending", "0"]]) {
+      expect(summary.getByText(label).previousElementSibling.textContent).toBe(count);
+    }
+    expect(summary.getByText(/Unscorable picks included/)).toHaveTextContent("1");
     expect(within(avoid).getByText("1 of 2 bets lost after an AVOID recommendation (50.0%).")).toBeInTheDocument();
     expect(within(avoid).getAllByRole("definition").map(node => node.textContent)).toEqual(["1", "1", "2"]);
     expect(screen.getByText("100.0%")).toBeInTheDocument();

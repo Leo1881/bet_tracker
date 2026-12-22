@@ -613,6 +613,10 @@ const RecommendationAnalysisTab = ({
     return false;
   };
 
+  const summary = storedResults?.analysis || comparisonResults?.analysis;
+  const avoided = summary && summary.avoid.loss + summary.avoid.win + summary.avoid.unscored;
+  const evaluated = summary && summary.correct + summary.wrong;
+
   return (
     <div className="tracker-panel">
       <h3 className="tracker-heading mb-4">
@@ -712,60 +716,44 @@ const RecommendationAnalysisTab = ({
       )}
 
       {/* Results Summary */}
-      {((storedResults && storedResults.analysis) ||
-        (comparisonResults && comparisonResults.analysis)) &&
-        selectedBetslip && (
-          <div className="mb-6 grid grid-cols-1 md:grid-cols-5 gap-4">
-            <div className="tracker-card">
-              <div className="text-2xl font-bold text-white">
-                {
-                  (storedResults?.analysis || comparisonResults?.analysis)
-                    ?.total
-                }
+      {selectedBetslip && summary && (
+        <section aria-label="Betslip summary" className="mb-6 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {[
+              ["Total Fixtures", summary.total],
+              ["Actual Recommendations", summary.total - avoided],
+              ["AVOID", avoided],
+            ].map(([label, count]) => (
+              <div className="tracker-card" key={label}>
+                <div className="text-2xl font-bold text-white">{count}</div>
+                <div className="text-gray-300 text-sm">{label}</div>
               </div>
-              <div className="text-gray-300 text-sm">Total Recommendations</div>
-            </div>
-            <div className="tracker-card">
-              <div className="text-2xl font-bold text-green-400">
-                {
-                  (storedResults?.analysis || comparisonResults?.analysis)
-                    ?.correct
-                }
+            ))}
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              ["✅ Correct", summary.correct, "text-green-400"],
+              ["❌ Wrong", summary.wrong, "text-red-400"],
+              ["⏳ Pending", summary.pending, "text-yellow-400"],
+            ].map(([label, count, color]) => (
+              <div className="tracker-card" key={label}>
+                <div className={`text-2xl font-bold ${color}`}>{count}</div>
+                <div className="text-gray-300 text-sm">{label}</div>
               </div>
-              <div className="text-gray-300 text-sm">✅ Correct</div>
-            </div>
-            <div className="tracker-card">
-              <div className="text-2xl font-bold text-red-400">
-                {
-                  (storedResults?.analysis || comparisonResults?.analysis)
-                    ?.wrong
-                }
-              </div>
-              <div className="text-gray-300 text-sm">❌ Wrong</div>
-            </div>
-            <div className="tracker-card">
-              <div className="text-2xl font-bold text-yellow-400">
-                {
-                  (storedResults?.analysis || comparisonResults?.analysis)
-                    ?.pending
-                }
-              </div>
-              <div className="text-gray-300 text-sm">⏳ Pending</div>
-            </div>
+            ))}
             <div className="tracker-card">
               <div className="text-2xl font-bold text-blue-400">
-                {(() => {
-                  const summary = storedResults?.analysis || comparisonResults?.analysis;
-                  const correct = Number(summary?.correct || 0);
-                  const evaluated = correct + Number(summary?.wrong || 0);
-                  return evaluated ? `${(100 * correct / evaluated).toFixed(1)}%` : "N/A";
-                })()}
+                {evaluated ? `${(100 * summary.correct / evaluated).toFixed(1)}%` : "N/A"}
               </div>
               <div className="text-gray-300 text-sm">Stored betslip accuracy</div>
               <div className="text-gray-400 text-xs">Excludes AVOID, pending, and unscorable picks</div>
             </div>
           </div>
-        )}
+          {summary.unscored > 0 && (
+            <p className="text-sm text-gray-300">Unscorable picks included in Actual Recommendations: {summary.unscored}</p>
+          )}
+        </section>
+      )}
 
       {selectedBetslip && (() => {
         const avoid = (storedResults?.analysis || comparisonResults?.analysis)?.avoid;
