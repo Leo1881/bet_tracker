@@ -25,7 +25,7 @@
   "scripts": {
     "start": "react-scripts start",
     "server": "node server.js",
-    "dev": "concurrently --kill-others \"node scripts/dev-server.cjs\" \"HOST=localhost PORT=3000 npm run start\"",
+    "dev": "concurrently --kill-others \"node scripts/dev-server.cjs\" \"node scripts/dev-client.cjs\"",
     "build": "react-scripts build",
     "test": "react-scripts test",
     "eject": "react-scripts eject",
