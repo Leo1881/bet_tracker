@@ -70,3 +70,23 @@
 .pick-note[data-league] {font-size:14px}
 .pick-note[data-league="bonus"] b,.pick-card .league-bonus {color:var(--mint)}
 .pick-card .league-warning {color:var(--gold)}
+
+.pick-top-team {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:4px 18px;
+  padding:12px clamp(12px, 4cqi, 20px);
+  background:#392e19;
+  border-left:5px solid #ffca52;
+  border-bottom:var(--rule);
+  color:#fff6df;
+  font-size:16px;
+  font-variant-numeric:tabular-nums;
+}
+.pick-top-team strong,.pick-top-team b {
+  font-size:19px;
+  font-weight:800;
+  color:#ffda79;
+}
