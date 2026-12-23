@@ -14,6 +14,11 @@ function avoidOutcome({primary_recommendation, recommendation, bet_selection, ac
   return "unscored";
 }
 
+function hasSettlement(rec) {
+  return Boolean(String(rec.actual_result ?? "").trim()) ||
+    (rec.actual_home_score != null && rec.actual_away_score != null);
+}
+
 function isScoredPick(match) {
   return !avoidOutcome(match) && !match.analysis.isPending &&
     asBoolOrNull(match.system_prediction_accurate) !== null;
@@ -191,6 +196,7 @@ const RecommendationAnalysisTab = ({
 
   // Fetch games for selected betslip from new API (betslip_recommendations)
   useEffect(() => {
+    let active = true;
     const fetchStoredResults = async () => {
       if (!selectedBetslip) {
         setStoredResults(null);
@@ -203,6 +209,7 @@ const RecommendationAnalysisTab = ({
         );
         if (response.ok) {
           const recommendations = await response.json();
+          if (!active) return;
 
           // Debug: Log what we got from the database
           debugLog("Fetched recommendations for betslip:", selectedBetslip);
@@ -219,7 +226,7 @@ const RecommendationAnalysisTab = ({
 
           // Map betslip_recommendations rows to the format expected by the UI
           const matched = (Array.isArray(recommendations) ? recommendations : []).map((rec) => {
-            const hasResult = rec.actual_result && String(rec.actual_result).trim() !== "";
+            const hasResult = hasSettlement(rec);
             const isPending = !hasResult;
             let isCorrect = false;
             if (hasResult) {
@@ -298,6 +305,7 @@ const RecommendationAnalysisTab = ({
     };
 
     fetchStoredResults();
+    return () => { active = false; };
   }, [selectedBetslip, refreshVersion]);
 
   const handleCompare = async () => {
@@ -395,7 +403,7 @@ const RecommendationAnalysisTab = ({
               effectiveAccurate === true || effectiveAccurate === "true";
 
             // Check if this is a pending result (no actual_result entered yet)
-            if (!rec.actual_result || rec.actual_result.trim() === "") {
+            if (!hasSettlement(rec)) {
               isPending = true;
               isCorrect = false; // Pending results are neither correct nor wrong
               debugLog(
@@ -638,7 +646,11 @@ const RecommendationAnalysisTab = ({
         <select
           value={selectedBetslip}
           disabled={comparingLocal}
-          onChange={(e) => setSelectedBetslip(e.target.value)}
+          onChange={(e) => {
+            setStoredResults(null);
+            setComparisonResults?.(null);
+            setSelectedBetslip(e.target.value);
+          }}
           className="px-3 py-2 rounded-lg bg-white/10 text-white border border-white/20 w-full max-w-md"
         >
           <option value="">Choose a betslip...</option>

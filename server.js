@@ -1,7 +1,7 @@
 const snapshots = require("./backend/inputSnapshots.cjs");
 const {accuracyFilters, buildPredictionAccuracy} = require("./backend/predictionAccuracy.cjs");
 const {evaluateRecommendation} = require("./backend/recommendationSettlement.cjs");
-const {confirmedFixture, originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture} = require("./backend/fixturePersistence.cjs");
+const {confirmedFixture, originalPrediction, fixtureJoin, betslipJoin, projectBetslip, prospectiveFixtures, settledProspective, projectFixture} = require("./backend/fixturePersistence.cjs");
 const express = require("express");
 const { Pool } = require("pg");
 const path = require("path");
@@ -921,11 +921,11 @@ app.get("/api/betslip-recommendations", async (req, res) => {
     let query = `${fixtureJoin} ORDER BY r.date DESC, r.id DESC`;
     const params = [];
     if (bet_id) {
-      query = `${fixtureJoin} WHERE r.bet_id = $1 ORDER BY r.date ASC, r.id ASC`;
+      query = `${betslipJoin} WHERE r.bet_id = $1 ORDER BY r.date ASC, r.id ASC`;
       params.push(bet_id);
     }
     const result = await pool.query(query, params);
-    const rows = result.rows.map(projectFixture).map((row) => {
+    const rows = result.rows.map(bet_id ? projectBetslip : projectFixture).map((row) => {
       const hs = row.actual_home_score != null ? Number(row.actual_home_score) : null;
       const as = row.actual_away_score != null ? Number(row.actual_away_score) : null;
       const primary = row.primary_recommendation ?? row.recommendation;

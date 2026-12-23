@@ -39,3 +39,30 @@ test("grades AVOID decisions by the recorded bet outcome and excludes them from 
     global.fetch = originalFetch;
   }
 });
+
+test("switching slips grades the saved pick against a shared score and clears the previous loss", async () => {
+  const originalFetch = global.fetch;
+  const game = {home_team:"SC Braga", away_team:"Academico de Viseu FC", date:"2026-12-22",
+    actual_home_score:3, actual_away_score:2, actual_result:null};
+  global.fetch = jest.fn(async url => ({
+    ok:true, json:async () => url.endsWith("/bet-ids") ? ["663", "664"] :
+      url.endsWith("663") ? [{...game, bet_id:"663", primary_recommendation:"UNDER 4.5",
+        system_prediction_accurate:false, system_primary_correct:false}] :
+        [{...game, bet_id:"664", primary_recommendation:"AVOID", system_prediction_accurate:null}],
+  }));
+  try {
+    render(<RecommendationAnalysisTab />);
+    await screen.findByRole("option", {name:"663"});
+    const select = screen.getByRole("combobox");
+    fireEvent.change(select, {target:{value:"663"}});
+    await screen.findByText(/Primary: UNDER 4.5/);
+    expect(within(screen.getByRole("region", {name:"Betslip summary"})).getByText(/❌ Wrong/).previousElementSibling).toHaveTextContent("1");
+    fireEvent.change(select, {target:{value:"664"}});
+    await screen.findByText(/Primary: AVOID/);
+    expect(screen.queryByText(/UNDER 4.5/)).toBeNull();
+    expect(within(screen.getByRole("region", {name:"Betslip summary"})).getByText(/❌ Wrong/).previousElementSibling).toHaveTextContent("0");
+    expect(screen.getByText("Actual Recommendations").previousElementSibling).toHaveTextContent("0");
+  } finally {
+    global.fetch = originalFetch;
+  }
+});

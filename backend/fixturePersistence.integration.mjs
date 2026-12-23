@@ -159,6 +159,38 @@ try {
   const mixed = await request("?bet_id=mixed");
   assert.equal(mixed.find(r => r.team_category === "Men").actual_home_score,null);
   assert.equal(mixed.find(r => r.team_category === "Women").actual_home_score,2);
+  // Same Sheet3 snapshot, independent picks and one confirmed score.
+  const braga = {...fixture(100), home_team:"SC Braga", away_team:"Academico de Viseu FC",
+    team_category:"Men", team_included:"SC Braga"};
+  const save = (id, pick, engine, day) => upload(id, [{...braga,
+    engine_version:engine, primary_recommendation:pick,
+    secondary_recommendation:engine === "v4" ? "Over 1.5" : null,
+    snapshot:{candidates:[], input:{BET_ID:id, DATE:braga.date, COUNTRY:braga.country,
+      LEAGUE:braga.league, TEAM_CATEGORY:"Men", HOME_TEAM:braga.home_team, AWAY_TEAM:braga.away_team,
+      HOME_TEAM_POSITION_NUMBER:"Cup", HOME_TEAM_POINTS_FROM_TOP:"Cup", HOME_TEAM_POINTS_FROM_BOTTOM:"Cup",
+      AWAY_TEAM_POSITION_NUMBER:"Cup", AWAY_TEAM_POINTS_FROM_TOP:"Cup", AWAY_TEAM_POINTS_FROM_BOTTOM:"Cup",
+      TOTAL_TEAMS_IN_LEAGUE:"Cup"}}}], {generated_at:"2025-01-0"+day+"T05:00:00.000Z"});
+  await save("663","UNDER 4.5","v4",1);
+  await save("664","AVOID","v5",2);
+  await save("666","AVOID","v5",3);
+  await save("664","Over 1.5","retry",4);
+  await save("667","Over 1.5","v5",5);
+  assert.equal((await request("?bet_id=664"))[0].primary_recommendation,"AVOID");
+  await request("/compare",{bet_id:"663",results:[{...braga,result:"Win",home_score:3,away_score:2}]});
+  const [original] = await request("?bet_id=663");
+  assert.equal(original.system_primary_correct,false);
+  assert.equal(original.system_secondary_correct,true);
+  for (const id of ["664","666"]) {
+    const rows = await request("?bet_id="+id);
+    assert.equal(rows.length,1);
+    const [row] = rows;
+    assert.equal(row.engine_version,"v5");
+    assert.equal(row.primary_recommendation,"AVOID");
+    assert.equal(row.secondary_recommendation,null);
+    assert.equal(row.system_prediction_accurate,null);
+  }
+  assert.equal((await request("?bet_id=667"))[0].system_prediction_accurate,true);
+  assert.equal((await request()).find(row => row.bet_id === "664").primary_recommendation,"UNDER 4.5");
   console.log("Fixture migration, conflict gates, overlap/retry, original prediction and odds, independent selections, result immutability, historical exclusions, and deletion passed.");
 } catch (error) {
   console.error(logs);

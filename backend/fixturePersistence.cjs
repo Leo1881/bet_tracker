@@ -25,10 +25,31 @@ const confirmedFixture = `EXISTS (SELECT 1 FROM betslip_recommendations confirme
   WHERE confirmed.fixture_id = f.id
     AND lower(trim(confirmed.actual_result)) IN ('win','won','loss','lost','lose','home win','away win','draw'))`;
 
-const fixtureJoin = `SELECT r.*, ${confirmedFixture} AS fixture_confirmed, f.original_prediction, f.reconciliation,
+const joinFixtures = (extra = "") => `SELECT r.*, ${extra} ${confirmedFixture} AS fixture_confirmed, f.original_prediction, f.reconciliation,
   to_char(f.fixture_date, 'YYYY-MM-DD') AS fixture_date_iso,
   f.actual_home_score AS fixture_home_score, f.actual_away_score AS fixture_away_score
   FROM betslip_recommendations r JOIN recommendation_fixtures f ON f.id = r.fixture_id`;
+
+const fixtureJoin = joinFixtures();
+// A repeat upload can share the exact same inputs with a different engine.
+// Prefer the run recorded when this slip first acquired the fixture.
+const betslipJoin = joinFixtures(`(
+  SELECT p.prediction FROM fixture_input_snapshots s
+  JOIN fixture_prediction_runs p ON p.snapshot_id = s.id
+  WHERE s.fixture_id = r.fixture_id AND p.bet_id = r.bet_id
+  ORDER BY (p.generated_at = r.recommendation_generated_at) DESC NULLS LAST,
+    p.saved_at, p.generated_at, p.snapshot_id
+  LIMIT 1
+) AS slip_prediction,`);
+
+function projectBetslip({slip_prediction, ...row}) {
+  // Legacy rows may store their picks inline or only on the shared fixture.
+  const inline = row.primary_recommendation || row.recommendation;
+  const prediction = slip_prediction ?? (inline
+    ? originalPrediction(row, row.recommendation_generated_at)
+    : row.original_prediction);
+  return projectFixture({...row, original_prediction: prediction});
+}
 
 const prospectiveFixtures = `${fixtureJoin}
   WHERE COALESCE(r.capture_kind, 'live') = 'live'
@@ -55,4 +76,4 @@ function projectFixture({original_prediction, fixture_date_iso, fixture_home_sco
   };
 }
 
-module.exports = {confirmedFixture, predictionFields, originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture};
+module.exports = {betslipJoin, projectBetslip, confirmedFixture, predictionFields, originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture};
