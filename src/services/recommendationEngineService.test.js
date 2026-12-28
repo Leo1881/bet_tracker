@@ -199,7 +199,7 @@ test("Under markets retain evidence but cannot enter any live tier", () => {
   const prior = evaluateBaseline(buildHistoricalMatchHistory(rows).matches,bet);
   expect(prior.best.rankingChange.originalMarket).toBe("Under 4.5");
   const live = evaluate(rows,bet);
-  expect(live.engineVersion).toBe("recommendation-v5@hybrid10-no-under");
+  expect(live.engineVersion).toBe("recommendation-v6@hybrid10-draw20-no-under");
   const unders = live.ranked.filter(card => card.marketKey.startsWith("Under"));
   expect(unders).toHaveLength(4);
   for (const card of unders) {
@@ -231,4 +231,25 @@ test("Under-only qualifying evidence yields AVOID while retaining all 13 candida
   expect(live.best.recommendation.bet).toBe("AVOID");
   expect(live.ranked).toHaveLength(13);
   expect(live.ranked.some(c => c.stakeEligible)).toBe(false);
+});
+
+describe("Hybrid 10 implied draw limit", () => {
+  const league = buildHistoricalMatchHistory(twenty.map((_,i) => result(i+1,"C","D",1,0))).matches;
+  const odds = {...fixture, ODDS1:2, ODDS2:2, ODDSX:4};
+  test.each([[4,true],[3.99,true],[4.01,false],[undefined,false],[1,false]])(
+    "draw price %s with equal win prices", (ODDSX,blocked) => {
+      const bet = {...odds, ODDSX};
+      const live = evaluateFixtureRecommendations(league,bet);
+      const card = live.ranked.find(c=>c.marketKey==="12");
+      expect(card.stakeEligible).toBe(!blocked);
+      expect(card.marketReasons.some(r=>r.id==="implied-draw")).toBe(blocked);
+      expect(live.best.recommendation.bet).toBe(blocked ? "AVOID" : "Home or Away");
+      expect(evaluateBaseline(league,bet).best.marketKey).toBe("12");
+    });
+  test("retains eligible alternatives when 12 is blocked", () => {
+    const live = evaluate(twenty, odds);
+    expect(live.ranked.find(c=>c.marketKey==="12").stakeEligible).toBe(false);
+    expect(live.best.stakeEligible).toBe(true);
+    expect(live.best.marketKey).not.toBe("12");
+  });
 });

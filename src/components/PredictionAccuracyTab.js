@@ -10,7 +10,8 @@ const outcomeLabels = {
 };
 const emptyFilters = {from: "", to: "", market: "", engine: ""};
 const engineLabel = engine => engine === hybridVersion
-  ? "Hybrid 10 (v5, no Under)" : engine.replace(/^recommendation-/, "");
+  ? "Hybrid 10 (v6, draw limit 20%, no Under)"
+  : engine === "recommendation-v5@hybrid10-no-under" ? "Hybrid 10 (v5, no Under)" : engine.replace(/^recommendation-/, "");
 const rate = value => value == null ? "—" : `${value.toFixed(1)}%`;
 const fraction = (correct, total) => total ? `${rate(100 * correct / total)} (${correct}/${total})` : "—";
 

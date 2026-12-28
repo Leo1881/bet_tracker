@@ -1,6 +1,6 @@
 // Reconstructed from the remaining observed transitions. The original calibration
 // code was unavailable. Use stronger prior evidence as a conservative gate.
-export const hybridVersion = "recommendation-v5@hybrid10-no-under";
+export const hybridVersion = "recommendation-v6@hybrid10-draw20-no-under";
 
 function alternatives(best) {
   if (best.marketKey === "SW") {

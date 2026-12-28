@@ -57,10 +57,13 @@ export function evaluateDoubleChance12(matches,bet,form,wilson,config=dc12Defaul
   dominant:dominant.includes(indicator.name),
  }));
  const adjustment={signals,indicators,dominant,penalty,beforePenalty,afterDrawPenalty:beforePenalty*(1-penalty),afterPenalty:confidence,fallbackMultiplier};
- const eligible=sample.total>=config.minSample&&sample.rate<config.maxDrawRate;
+ const impliedBlocked = Number.isFinite(config.maxImpliedDraw) && impliedDraw !== null && impliedDraw >= config.maxImpliedDraw;
+ const impliedReason = `Bookmaker-implied draw probability must be below ${100*config.maxImpliedDraw}% for 12`;
+ const eligible=sample.total>=config.minSample&&sample.rate<config.maxDrawRate&&!impliedBlocked;
  const marketReasons=[
+  ...(impliedBlocked ? [{id:"implied-draw",reason:impliedReason}] : []),
   ...(sample.total<config.minSample ? [{id:"historical-minimum",reason:`Requires at least ${config.minSample} unique fixtures`}] : []),
   ...(sample.rate!==null&&sample.rate>=config.maxDrawRate ? [{id:"draw-rate",reason:`Historical draw rate must be below ${100*config.maxDrawRate}%`}] : []),
  ];
- return {eligible,confidence:eligible?confidence:0,base,sample,source,composition,adjustment,homeStats,awayStats,venueStats,recentRate,impliedDraw,standings:standings.reason,marketReasons,reason:sample.total<config.minSample?"Insufficient unique score data":!eligible?"Historical draw rate meets or exceeds rejection threshold":"Historical draw rate below threshold"};
+ return {eligible,confidence:eligible?confidence:0,base,sample,source,composition,adjustment,homeStats,awayStats,venueStats,recentRate,impliedDraw,standings:standings.reason,marketReasons,reason:impliedBlocked?impliedReason:sample.total<config.minSample?"Insufficient unique score data":!eligible?"Historical draw rate meets or exceeds rejection threshold":"Historical draw rate below threshold"};
 }

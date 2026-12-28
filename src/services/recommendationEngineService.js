@@ -8,7 +8,7 @@ import { getStraightWinHistory, opponentHistorySupport } from "./straightWinHist
 import { teamEvidence, preferredTeamSample } from "./teamEvidenceService";
 import { assessStandings } from "./standingsService";
 import { evaluateDoubleChance } from "./doubleChanceService";
-import { evaluateDoubleChance12 } from "./doubleChance12Service";
+import { dc12Defaults, evaluateDoubleChance12 } from "./doubleChance12Service";
 import { evaluateOverUnder, goalDefaults } from "./overUnderService";
 import { getEarlySeasonInfo } from "./earlySeasonService";
 import { assessCandidate, selectBest } from "./finalSelectionService";
@@ -108,8 +108,8 @@ function analyzeDoubleChance(matches, bet, form) {
 
 // Double Chance 12 (Home/Away - no draw): wins when either team wins, loses on draw.
 // Only recommended when draw rate is low (score-based detection via HOME_SCORE === AWAY_SCORE).
-function analyzeDoubleChance12(matches, bet, form) {
-  const a = evaluateDoubleChance12(matches, bet, form, calculateWilsonScore);
+function analyzeDoubleChance12(matches, bet, form, maxImpliedDraw) {
+  const a = evaluateDoubleChance12(matches, bet, form, calculateWilsonScore, {...dc12Defaults, maxImpliedDraw});
   const pct = v => v === null ? "unavailable" : (100*v).toFixed(1)+"%";
   return {
     bet: "Home or Away",
@@ -138,15 +138,15 @@ function analyzeOverUnder(matches, bet, includeUnder) {
 
 // The live UI and historical replay share market assessment and final selection.
 export function evaluateFixtureRecommendations(...args) {
-  return {...applyHybrid10(evaluateMarkets(false, ...args)), engineVersion: hybridVersion};
+  return {...applyHybrid10(evaluateMarkets({includeUnder: false, maxImpliedDraw: 0.20}, ...args)), engineVersion: hybridVersion};
 }
 
 // Preserve the previous v4 policy for read-only comparisons.
 export function evaluateBaseline(...args) {
-  return evaluateMarkets(true, ...args);
+  return evaluateMarkets({includeUnder: true}, ...args);
 }
 
-function evaluateMarkets(includeUnder, history, bet, isTeamBlacklisted = () => false, asOf = null) {
+function evaluateMarkets({includeUnder, maxImpliedDraw}, history, bet, isTeamBlacklisted = () => false, asOf = null) {
   const {HOME_TEAM: homeTeam, AWAY_TEAM: awayTeam} = bet;
   const targetDate = normalizeFixtureDate(bet.DATE, bet.BET_ID);
   const category = teamCategory(bet.TEAM_CATEGORY);
@@ -238,7 +238,7 @@ function evaluateMarkets(includeUnder, history, bet, isTeamBlacklisted = () => f
 
   const doubleChanceRecommendation = analyzeDoubleChance(matches, bet, recentFormData);
   const overUnderRecommendation = analyzeOverUnder(matches, bet, includeUnder);
-  const doubleChance12Recommendation = analyzeDoubleChance12(matches, bet, recentFormData);
+  const doubleChance12Recommendation = analyzeDoubleChance12(matches, bet, recentFormData, maxImpliedDraw);
 
   const blocked = bet.recommendation?.includes("Avoid") === true;
   const straightOptions = straightWinRecommendation.alternatives.map(recommendation => ({
