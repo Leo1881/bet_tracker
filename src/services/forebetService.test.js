@@ -1,4 +1,4 @@
-import {parseForebet, enhanceForebet, forebetVersion} from "./forebetService";
+import {parseForebet, enhanceForebet} from "./forebetService";
 import {hybridVersion} from "./hybrid10Service";
 
 const match = {home_team:"Everton FC", away_team:"Manchester City", date:"2026-12-29", engineVersion:hybridVersion};
@@ -40,16 +40,15 @@ test("full time only, no double counting across sections, app history or target 
 });
 test("partial data reorders eligible picks, retaining original and excluded cards",()=>{
   const data=parseForebet(page.replace("1X2",""),match);
-  const next=enhanceForebet(rec,data);
-  expect(next.engineVersion).toBe(forebetVersion);
-  expect(next.primary.marketKey).toBe("Over 1.5");
-  expect(next.secondary.marketKey).toBe("X2");
-  expect(next.tertiary).toBeUndefined();
-  expect(next.forebet.original).toEqual(["X2","Over 1.5"]);
-  expect(next.originalHybrid).toBe(rec);
-  expect(rec.primary.adjustedScore).toBe(79);
-  expect(next.forebet.quality).toBe("Partial");
-  expect(next.forebet.adjustments.every(a=>Math.abs(a.delta)<=5)).toBe(true);
+  const before = JSON.stringify(rec);
+  const review=enhanceForebet(rec,data);
+  expect(review.enhanced).toEqual(["Over 1.5","X2"]);
+  expect(review.original).toEqual(["X2","Over 1.5"]);
+  expect(review).not.toHaveProperty("primary");
+  expect(review).not.toHaveProperty("engineVersion");
+  expect(JSON.stringify(rec)).toBe(before);
+  expect(review.quality).toBe("Partial");
+  expect(review.adjustments.every(a=>Math.abs(a.delta)<=5)).toBe(true);
   expect(()=>enhanceForebet({...rec,candidates:candidates.slice(2)},data)).toThrow(/AVOID/);
 });
 test("sparse reports or wrong teams cannot silently change a pick",()=>{

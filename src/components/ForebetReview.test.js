@@ -16,14 +16,14 @@ test("manual review allows retry and restoration for the selected match",()=>{
   fireEvent.click(submit);
   expect(apply).toHaveBeenLastCalledWith(rec,"corrected");
   const updated={...rec,forebet:{original:["X2"],enhanced:["Over 1.5"],games:[],adjustments:[]}};
-  rerender(<ForebetReview rec={updated} onApply={apply}/>);
-  fireEvent.click(screen.getByText("Restore Hybrid 10"));
-  expect(apply).toHaveBeenLastCalledWith(updated,null);
+  rerender(<ForebetReview rec={rec} data={updated.forebet} onApply={apply}/>);
+  fireEvent.click(screen.getByText("Clear comparison"));
+  expect(apply).toHaveBeenLastCalledWith(rec,null);
 });
 
 test.each([["Over 1.5","Pick changed"],["X2","Same pick"]])("both primary picks remain visible after review with %s",(pick,status)=>{
   const rec={forebet:{original:["X2"],enhanced:[pick],games:[],adjustments:[]}};
-  const {rerender}=render(<ForebetReview rec={rec}/>);
+  const {rerender}=render(<ForebetReview rec={{}} data={rec.forebet}/>);
   const comparison=screen.getByRole("region",{name:"Primary pick comparison"});
   expect(comparison.closest("details")).toBeNull();
   expect(Array.from(comparison.querySelectorAll("strong"),node=>node.textContent)).toEqual(["X2",pick]);

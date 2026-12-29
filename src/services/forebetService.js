@@ -98,20 +98,9 @@ export function enhanceForebet(original, data) {
   first.adjustedScore = Math.max(...eligible.map(x=>x.adjustedScore))+(first.forebetDelta||0);
   const score = c => c.adjustedScore;
   scored.sort((a,b)=>score(b)-score(a));
-  const [winner,secondary,tertiary] = scored;
-  const reason = "Forebet review of eligible Hybrid 10 markets. Original pick was "+original.primary.recommendation.bet+".";
-  const primary = {...winner, selectionReason:reason,
-    rankingChange:{rule:"manual-forebet",originalPick:original.primary.recommendation.bet},
-    recommendation:{...winner.recommendation,reasoning:reason+" "+(winner.recommendation.reasoning||"")}};
   const label = c=>c?.recommendation.bet ?? null;
   const tiers = list=>list.slice(0,3).map(label);
-  const forebet = {...data, originalVersion:original.engineVersion,
+  return {...data, originalVersion:original.engineVersion,
     original:tiers(eligible), enhanced:tiers(scored),
     adjustments:scored.map(c=>({pick:label(c), delta:c.forebetDelta??0, ranking:score(c)}))};
-  return {...original, forebet, originalHybrid:original, engineVersion:forebetVersion,
-    bestBet:primary, primary, secondary, tertiary,
-    candidates:[primary,...scored.slice(1),...original.candidates.filter(c=>!eligible.includes(c))],
-    odds:primary.actualMarketOdds??null, confidence:primary.recommendation.confidence,
-    oddsTrapOnBestBet:!!primary.oddsTrapWarning?.isTrap,
-    lossRuleNotes:[...new Set(scored.slice(0,3).flatMap(c=>c.lossRuleNotes??[]))]};
 }

@@ -281,7 +281,7 @@ const SofaEnrichPanel = ({ sofaEnrich }) => {
  * Single recommendation card (stake pick + details + AI).
  */
 function RecommendationGameCard({
-  onForebet, forebetDisabled,
+  onForebet, forebetDisabled, forebetReview,
   badges,
   rec,
   recKey,
@@ -453,7 +453,7 @@ function RecommendationGameCard({
               </span>
             )}
       </div>
-      {onForebet && <ForebetReview key={[rec.betId,rec.sourceRow,rec.date,rec.match].join("|")} rec={rec} onApply={onForebet} disabled={forebetDisabled} />}
+      {onForebet && <ForebetReview key={[rec.betId,rec.sourceRow,rec.date,rec.match].join("|")} rec={rec} data={forebetReview} onApply={onForebet} disabled={forebetDisabled} />}
       {explanation && <div className="pick-split">
         <section className="pick-decision" data-state={avoid ? "skip" : ready ? "ready" : "review"}>
           <h6>{avoid ? "Avoid" : ready ? "Engine recommendation" : "Review only · Not ticket eligible"}</h6>
