@@ -17,6 +17,7 @@ const rate = value => value == null ? "—" : `${value.toFixed(1)}%`;
 const fraction = (correct, total) => total ? `${rate(100 * correct / total)} (${correct}/${total})` : "—";
 
 export default function PredictionAccuracyTab() {
+  const [view, setView] = useState("Overview");
   const [draft, setDraft] = useState(emptyFilters);
   const [request, setRequest] = useState({...emptyFilters, page: 1});
   const [report, setReport] = useState(null);
@@ -100,19 +101,28 @@ export default function PredictionAccuracyTab() {
     </form>
     {invalidRange && <p role="alert" className="text-sm text-amber-200">End date must be on or after the start date.</p>}
 
+    <nav aria-label="Prediction accuracy views" className="grid grid-cols-2 gap-1 rounded-xl bg-black/20 p-1 md:grid-cols-4">
+      {["Overview", "Performance", "Missed Opportunities", "Prediction History"].map(name =>
+        <button key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)}
+          className={`rounded-lg px-2 py-2 text-sm font-semibold ${view === name
+            ? "bg-teal-300 text-slate-950" : "text-gray-200 hover:bg-white/10"}`}>
+          {name}
+        </button>)}
+    </nav>
     {loading ? <TabContentSkeleton lines={3} /> :
       error ? <ErrorDisplay message={error} onRetry={refresh} title="Failed to load accuracy data" variant="inline" /> :
-      report && <AccuracyReport engine={request.engine} report={report} onPage={page => setRequest(previous => ({...previous, page}))} />}
+      report && <AccuracyReport view={view} engine={request.engine} report={report} onPage={page => setRequest(previous => ({...previous, page}))} />}
   </section>;
 }
 
-function AccuracyReport({report, engine, onPage}) {
+function AccuracyReport({report, engine, onPage, view}) {
   const primary = report.primary;
   const marketRows = report.markets.filter(market => primary.byMarket[market]).map(market => {
     const stats = primary.byMarket[market];
     return {key: market, values: [market, stats.correct, stats.incorrect, stats.total, rate(stats.accuracy)]};
   });
   return <div className="space-y-5">
+    {view === "Overview" && <>
     {report.activity && <section className="tracker-card">
       <h4 className="font-semibold">{engineLabel(engine)} · Saved live runs across all dates and markets</h4>
       <p className="text-sm text-gray-200">Fixtures with original runs: {report.activity.originals} · Fixtures with repeat runs: {report.activity.repeats}</p>
@@ -128,6 +138,7 @@ function AccuracyReport({report, engine, onPage}) {
       <p className="text-sm text-gray-200">{primary.correct} correct out of {primary.total} settled picks</p>
       {!primary.total && <p className="mt-2 text-sm text-gray-300">No Primary picks could be settled in this view.</p>}
       <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-300">
+        <div className="flex gap-1"><dt>Incorrect</dt><dd className="font-semibold">{primary.incorrect}</dd></div>
         {["push", "pending", "unscorable"].map(key => <div key={key} className="flex gap-1">
           <dt>{outcomeLabels[key]}</dt><dd className="font-semibold tabular-nums">{primary[key]}</dd>
         </div>)}
@@ -135,7 +146,17 @@ function AccuracyReport({report, engine, onPage}) {
       <p className="mt-2 text-xs text-gray-400">Pushes, picks awaiting a final score, and picks that could not be scored are excluded from accuracy.</p>
     </section>
 
-    {report.opportunities && <MissedOpportunities data={report.opportunities} />}
+    {report.opportunities && <section className="tracker-card">
+      <h4 className="font-semibold">Recommendation coverage · All markets</h4>
+      <p className="my-1 text-2xl font-bold">{fraction(report.opportunities.recommended, report.opportunities.settled)}</p>
+      <p className="text-sm text-gray-300">Settled fixtures with a primary recommendation · {report.opportunities.correct} missed wins</p>
+    </section>}
+    </>}
+    {view === "Missed Opportunities" && (report.opportunities
+      ? <MissedOpportunities data={report.opportunities} />
+      : <p>Restart the updated backend to see missed opportunities.</p>)}
+
+    {view === "Performance" && <>
 
     {!!report.byEngine?.length && <ScoringTable title="Primary accuracy by engine version"
       headers={["Engine", "Correct", "Incorrect", "Settled", "Awaiting score", "Accuracy"]}
@@ -152,6 +173,8 @@ function AccuracyReport({report, engine, onPage}) {
         return {key, values: [label, stats.correct, stats.total, rate(stats.accuracy), stats.push, stats.pending, stats.unscorable]};
       })} />
 
+    </>}
+    {view === "Prediction History" && <>
     <section className="space-y-2">
       <p className="text-sm text-gray-300">Each comparison uses fixtures where both picks could be scored. Saved AI opinions have no separate capture timestamp.</p>
       <ScoringTable title="Same-fixture comparisons with Primary"
@@ -175,10 +198,13 @@ function AccuracyReport({report, engine, onPage}) {
         ]}))} />
       {report.pages > 1 && <ScoringPager page={report.page} pages={report.pages} onChange={onPage} label="Saved picks pagination" />}
     </section> : <p className="text-sm text-gray-300">No saved recommendations match these filters.</p>}
+    </>}
   </div>;
 }
 
 export function MissedOpportunities({data}) {
+  const [page, setPage] = useState(1);
+  const pages = Math.ceil(data.missed.length / 10);
   const metrics = [
     ["Missed wins", data.correct], ["Avoided losses", data.incorrect],
     ["Missed opportunity rate", fraction(data.correct, data.total)],
@@ -206,10 +232,11 @@ export function MissedOpportunities({data}) {
     <p className="text-xs text-gray-400">Missed rate counts wins divided by wins plus losses on your AVOID selections. These results do not affect prediction accuracy.</p>
     {data.missed.length ? <ScoringTable title="Missed winning opportunities"
       headers={["Date","Fixture","Betslip","Your pick","Final score","Engine","Reason for AVOID"]}
-      rows={data.missed.map(m=>({key:m.id,values:[m.date, m.home+" vs "+m.away, m.slip || "—",
+      rows={data.missed.slice((page-1)*10, page*10).map(m=>({key:m.id,values:[m.date, m.home+" vs "+m.away, m.slip || "—",
         m.label, m.score.join("–"), engineLabel(m.engine),
         <span className="block min-w-48 whitespace-normal">{m.reason}</span>]}))}/>
       : <p>No missed wins recorded for these filters.</p>}
+    {pages > 1 && <ScoringPager page={page} pages={pages} onChange={setPage} label="Missed wins pagination" />}
     {data.avoids > 0 && <>
       {breakdown("AVOIDs by your market","Market",data.markets)}
       {breakdown("AVOIDs by engine version","Engine",data.engines)}
