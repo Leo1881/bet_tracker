@@ -101,3 +101,15 @@
 .forebet-review button { padding: 8px 12px; margin: 8px 8px 0 0; border-radius: 8px; color: #072b29; background: #83e6d9; font-weight: 600; }
 .forebet-review button:disabled { opacity: .55; }
 .forebet-review [role="alert"] { color: #fecaca; }
+
+.pick-card .forebet-comparison {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: 10px; margin: 12px 0;
+}
+.forebet-comparison > div {
+  padding: 14px; background: #172539; border: 1px solid #425574;
+  border-radius: 12px; color: #c1d6fb; overflow-wrap: anywhere;
+}
+.forebet-comparison > div:last-child { background: #123339; border-color: #418f88; color: #83e6d9; }
+.forebet-comparison span { font-size: 14px; font-weight: 650; }
+.forebet-comparison strong { display: block; margin-top: 6px; font-size: 18px; color: white; }
