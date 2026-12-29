@@ -1,3 +1,4 @@
+import {parseForebet, enhanceForebet, forebetVersion} from "./services/forebetService";
 import {hybridVersion} from "./services/hybrid10Service";
 import {useCategoryAnalysis} from "./hooks/useCategoryAnalysis";
 import {sourceNames} from "./utils/teamCategory";
@@ -1020,6 +1021,7 @@ function App() {
         team_category: bet.TEAM_CATEGORY,
         engineVersion,
         sourceRow: bet.id,
+        betId: bet.BET_ID,
         winOdds: [bet.ODDS1, bet.ODDS2],
         standingsContext: table.direction == null ? null : {
           home: table.homePos, away: table.awayPos,
@@ -1077,7 +1079,9 @@ function App() {
       const recommendations = generateBetRecommendations(
         analysisResults,
       );
-      setBetRecommendations(recommendations);
+      setBetRecommendations(previous => recommendations.map(rec =>
+        previous.find(old => old.forebet && old.sourceRow === rec.sourceRow && old.betId === rec.betId && old.match === rec.match && old.date === rec.date) || rec
+      ));
       setRecommendationsGeneratedAt(new Date().toISOString());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only run when preference changes
@@ -1439,6 +1443,19 @@ function App() {
     }
   }
 
+  function applyForebet(rec, text) {
+    const base = rec.originalHybrid || rec;
+    let next = base;
+    if (text !== null) {
+      const data = parseForebet(text, base, buildHistoricalMatchHistory(bets).matches);
+      next = enhanceForebet(base, data);
+      next.proposedBetVerdict = getProposedBetVerdict(base.proposedSelection, next.bestBet, base.home_team, base.away_team);
+    }
+    setBetRecommendations(rows => rows.map(row => row.sourceRow === base.sourceRow ? next : row));
+    setRecommendationsGeneratedAt(new Date().toISOString());
+    setUploadError("");
+  }
+
   // New flow: save current betslip to betslip_recommendations (no link to old recommendation_tracking)
   const buildUploadRows = () => {
     const inputs = analyzedInputSignature ? JSON.parse(analyzedInputSignature) : [];
@@ -1454,6 +1471,7 @@ function App() {
               effectiveForm: full.effectiveForm,
               recentForm: full.recentFormData,
               candidates: full.candidates,
+              ...(full.forebet ? {forebet: full.forebet} : {}),
               rankingChange: full.bestBet?.rankingChange ?? null,
               blacklist: full.blacklistWarning,
               upstream: result.recommendation,
@@ -1532,7 +1550,7 @@ function App() {
       if (analysisResults.some(row => String(row.BET_ID ?? '').trim() !== String(betId).trim())) throw new Error('Analysis contains mixed betslip IDs. Upload cancelled.');
       const recommendations = buildUploadRows();
       if (recommendations.length !== analysisResults.length) throw new Error('Some analysis rows have no matching recommendation; upload cancelled.');
-      if (recommendations.some(row => row.engine_version !== hybridVersion)) {
+      if (recommendations.some(row => ![hybridVersion, forebetVersion].includes(row.engine_version))) {
         throw new Error("Run Fetch & Analyze New Bets to generate fresh Hybrid 10 picks before saving.");
       }
       const upload = prepareBetslipUpload(recommendations, betId, {generatedAt: recommendationsGeneratedAt});
@@ -2690,6 +2708,8 @@ function App() {
               selections={dashboardHistory.selections}
               blacklist={effectiveBlacklist}
               betRecommendations={betRecommendations}
+              onForebet={applyForebet}
+              forebetDisabled={isSavingBetslip || isAnalyzing}
               scoringAnalysis={scoringAnalysis}
               recommendationSortPreference={recommendationSortPreference}
               setRecommendationSortPreference={setRecommendationSortPreference}
@@ -2701,7 +2721,7 @@ function App() {
                   generatePDFReport={generatePDFReport}
                   saveBetslipToDb={saveBetslipToDb}
                   isSavingBetslip={isSavingBetslip}
-                  hybridReady={Boolean(betRecommendations.length && betRecommendations.every(row => row.engineVersion === hybridVersion))}
+                  hybridReady={Boolean(betRecommendations.length && betRecommendations.every(row => [hybridVersion, forebetVersion].includes(row.engineVersion)))}
                   uploadStatus={uploadStatus}
                   analysisResults={analysisResults}
                 />

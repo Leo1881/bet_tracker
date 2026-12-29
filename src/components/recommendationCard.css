@@ -90,3 +90,14 @@
   font-weight:800;
   color:#ffda79;
 }
+
+.pick-card .forebet-review {
+  margin: 12px 0; padding: 12px 16px; border: 1px solid #59d6c64d;
+  border-radius: 12px; background: #12333966; color: #defaf7;
+}
+.forebet-review summary { cursor: pointer; font-weight: 650; color: #83e6d9; }
+.forebet-review p { margin: 10px 0; font-size: 14px; }
+.forebet-review textarea { width: 100%; resize: vertical; border-radius: 8px; background: #101927; color: white; padding: 10px; border: var(--rule); }
+.forebet-review button { padding: 8px 12px; margin: 8px 8px 0 0; border-radius: 8px; color: #072b29; background: #83e6d9; font-weight: 600; }
+.forebet-review button:disabled { opacity: .55; }
+.forebet-review [role="alert"] { color: #fecaca; }

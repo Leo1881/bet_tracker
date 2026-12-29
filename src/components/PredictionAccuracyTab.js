@@ -1,3 +1,4 @@
+import {forebetVersion} from "../services/forebetService";
 import {hybridVersion} from "../services/hybrid10Service";
 import { useEffect, useState } from "react";
 import { TabContentSkeleton } from "./SkeletonLoader";
@@ -9,7 +10,7 @@ const outcomeLabels = {
   correct: "Correct", incorrect: "Incorrect", push: "Push", pending: "Awaiting final score", unscorable: "Could not score",
 };
 const emptyFilters = {from: "", to: "", market: "", engine: ""};
-const engineLabel = engine => engine === hybridVersion
+const engineLabel = engine => engine === forebetVersion ? "Hybrid 10 (v6) + Forebet" : engine === hybridVersion
   ? "Hybrid 10 (v6, draw limit 20%, no Under)"
   : engine === "recommendation-v5@hybrid10-no-under" ? "Hybrid 10 (v5, no Under)" : engine.replace(/^recommendation-/, "");
 const rate = value => value == null ? "—" : `${value.toFixed(1)}%`;

@@ -204,6 +204,7 @@ const RecommendationsTab = ({
   selections = [],
   blacklist,
   betRecommendations,
+  onForebet, forebetDisabled,
   scoringAnalysis = [],
   recommendationSortPreference = "confidence",
   setRecommendationSortPreference,
@@ -1915,6 +1916,7 @@ const RecommendationsTab = ({
                     const recKey = aiGameKey(rec) || `ticket-${index}`;
                     return (
                       <RecommendationGameCard
+                      onForebet={onForebet} forebetDisabled={forebetDisabled}
                         badges={badges}
                         key={`ticket-${recKey}`}
                         rec={rec}
@@ -1962,6 +1964,7 @@ const RecommendationsTab = ({
                   const onTicket = bestTicketKeySet.has(bestTicketGameKey(rec));
                   return (
                     <RecommendationGameCard
+                      onForebet={onForebet} forebetDisabled={forebetDisabled}
                       badges={badges}
                       key={`all-${recKey}`}
                       rec={rec}
