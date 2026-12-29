@@ -135,6 +135,8 @@ function AccuracyReport({report, engine, onPage}) {
       <p className="mt-2 text-xs text-gray-400">Pushes, picks awaiting a final score, and picks that could not be scored are excluded from accuracy.</p>
     </section>
 
+    {report.opportunities && <MissedOpportunities data={report.opportunities} />}
+
     {!!report.byEngine?.length && <ScoringTable title="Primary accuracy by engine version"
       headers={["Engine", "Correct", "Incorrect", "Settled", "Awaiting score", "Accuracy"]}
       rows={report.byEngine.map(stats => ({key: stats.engine, values: [
@@ -174,4 +176,43 @@ function AccuracyReport({report, engine, onPage}) {
       {report.pages > 1 && <ScoringPager page={report.page} pages={report.pages} onChange={onPage} label="Saved picks pagination" />}
     </section> : <p className="text-sm text-gray-300">No saved recommendations match these filters.</p>}
   </div>;
+}
+
+export function MissedOpportunities({data}) {
+  const metrics = [
+    ["Missed wins", data.correct], ["Avoided losses", data.incorrect],
+    ["Missed opportunity rate", fraction(data.correct, data.total)],
+    ["Recommendation coverage", fraction(data.recommended, data.settled)],
+  ];
+  const breakdown = (title, column, groups) => <ScoringTable title={title}
+    headers={[column, "Missed wins", "Avoided losses", "Missed rate", "Pending", "Push", "Unscorable"]}
+    rows={groups.map(g=>({key:g.name, values:[
+      column === "Engine" ? engineLabel(g.name) : g.name, g.correct, g.incorrect,
+      rate(g.accuracy), g.pending, g.push, g.unscorable,
+    ]}))} />;
+  return <section className="tracker-card min-w-0 space-y-4" aria-label="Missed Opportunities">
+    <h4 className="text-lg font-semibold">Missed Opportunities</h4>
+    <p className="text-sm text-gray-300">When the original pick was AVOID, how often did your selection win?
+      {" "}Each fixture counts once using the first saved selection with a confirmed result.
+      {" "}Date and engine filters apply. AVOID has no primary market.</p>
+    <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {metrics.map(([name,value])=><div key={name} className="rounded-lg bg-white/5 p-3">
+        <dt className="text-sm text-gray-300">{name}</dt>
+        <dd className="text-xl font-semibold tabular-nums">{value}</dd>
+      </div>)}
+    </dl>
+    <p className="text-sm text-gray-200">{data.recommended} recommendations across {data.settled} settled fixtures.
+      {" "}{data.avoids} total AVOIDs · {data.pending} pending · {data.push} pushes · {data.unscorable} unscorable</p>
+    <p className="text-xs text-gray-400">Missed rate counts wins divided by wins plus losses on your AVOID selections. These results do not affect prediction accuracy.</p>
+    {data.missed.length ? <ScoringTable title="Missed winning opportunities"
+      headers={["Date","Fixture","Betslip","Your pick","Final score","Engine","Reason for AVOID"]}
+      rows={data.missed.map(m=>({key:m.id,values:[m.date, m.home+" vs "+m.away, m.slip || "—",
+        m.label, m.score.join("–"), engineLabel(m.engine),
+        <span className="block min-w-48 whitespace-normal">{m.reason}</span>]}))}/>
+      : <p>No missed wins recorded for these filters.</p>}
+    {data.avoids > 0 && <>
+      {breakdown("AVOIDs by your market","Market",data.markets)}
+      {breakdown("AVOIDs by engine version","Engine",data.engines)}
+    </>}
+  </section>;
 }

@@ -89,3 +89,28 @@ test("groups original picks by engine and filters all tiers before pagination", 
   assert.equal(only.fixtures.length, 2);
   assert.equal(accuracyFilters({engine: [engine]}), null);
 });
+
+test("missed opportunities use unique original AVOIDs, confirmed scores and separate filters",()=>{
+  const avoid = (id, pick, extra={})=>fixture(id,"AVOID",{bet_selection:pick,
+    original_prediction:{primary_recommendation:"AVOID",engine_version:"v6"},...extra});
+  const rows = [
+    avoid(1,"1X",{home_team:"AL Arabi",away_team:"Al Hussein Irbid",original_candidates:[{recommendation:{bet:"Al Hussein Irbid or Draw"},eligibilityReasons:["Below minimum"]}],actual_result:null,fixture_home_score:null,fixture_away_score:null}),
+    avoid(1,"X 2",{bet_id:"675",home_team:"AL Arabi",away_team:"Al Hussein Irbid",
+      fixture_home_score:2,fixture_away_score:3,original_candidates:[
+        {recommendation:{bet:"Al Hussein Irbid or Draw"},eligibilityReasons:["Below minimum"]}]}),
+    avoid(2,"X2",{actual_result:"Loss"}), avoid(3,"Over 2"),
+    avoid(4,"1X",{actual_result:null}), avoid(5,null),
+    fixture(6,"1X",{original_prediction:{primary_recommendation:"1X",engine_version:"v6"}}),
+    fixture(7,"AVOID",{bet_selection:"1X"}),avoid(8,"1X",{fixture_date_iso:"2025-01-01"}),
+  ];
+  const report=buildPredictionAccuracy(rows,accuracyFilters({engine:"v6",from:"2026-01-01",market:"Double Chance"}));
+  const stats=report.opportunities;
+  assert.equal(report.primary.total,1);
+  assert.deepEqual([stats.avoids,stats.correct,stats.incorrect,stats.push,stats.pending,stats.unscorable,stats.accuracy],
+    [5,1,1,1,1,1,50]);
+  assert.deepEqual([stats.settled,stats.recommended],[5,1]);
+  assert.equal(stats.missed[0].slip,"675");
+  assert.equal(stats.missed[0].reason,"Below minimum");
+  assert.equal(stats.engines[0].name,"v6");
+  assert.equal(stats.markets[0].name,"X2");
+});

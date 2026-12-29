@@ -51,10 +51,18 @@ function projectBetslip({slip_prediction, ...row}) {
   return projectFixture({...row, original_prediction: prediction});
 }
 
-const prospectiveFixtures = `${fixtureJoin}
-  WHERE COALESCE(r.capture_kind, 'live') = 'live'
+const liveFilter = `WHERE COALESCE(r.capture_kind, 'live') = 'live'
     AND COALESCE(f.original_prediction->>'capture_kind', 'live') = 'live'
     AND COALESCE((f.reconciliation->>'prospective_eligible')::boolean, true)`;
+
+const prospectiveFixtures = `${fixtureJoin} ${liveFilter}`;
+const accuracyFixtures = `${joinFixtures(`(
+  SELECT p.diagnostics->'candidates' FROM fixture_input_snapshots s
+  JOIN fixture_prediction_runs p ON p.snapshot_id = s.id
+  WHERE s.fixture_id = r.fixture_id AND p.is_original
+    AND COALESCE(f.original_prediction->>'primary_recommendation', f.original_prediction->>'recommendation') ILIKE 'avoid%'
+  ORDER BY p.generated_at, p.snapshot_id LIMIT 1
+) AS original_candidates,`)} ${liveFilter}`;
 
 const settledProspective = `${prospectiveFixtures}
   AND ${confirmedFixture} AND f.actual_home_score IS NOT NULL AND f.actual_away_score IS NOT NULL
@@ -76,4 +84,4 @@ function projectFixture({original_prediction, fixture_date_iso, fixture_home_sco
   };
 }
 
-module.exports = {betslipJoin, projectBetslip, confirmedFixture, predictionFields, originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture};
+module.exports = {accuracyFixtures, betslipJoin, projectBetslip, confirmedFixture, predictionFields, originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture};

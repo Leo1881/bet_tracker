@@ -1,7 +1,7 @@
 const snapshots = require("./backend/inputSnapshots.cjs");
 const {accuracyFilters, buildPredictionAccuracy} = require("./backend/predictionAccuracy.cjs");
 const {evaluateRecommendation} = require("./backend/recommendationSettlement.cjs");
-const {confirmedFixture, originalPrediction, fixtureJoin, betslipJoin, projectBetslip, prospectiveFixtures, settledProspective, projectFixture} = require("./backend/fixturePersistence.cjs");
+const {confirmedFixture, originalPrediction, fixtureJoin, betslipJoin, projectBetslip, accuracyFixtures, settledProspective, projectFixture} = require("./backend/fixturePersistence.cjs");
 const express = require("express");
 const { Pool } = require("pg");
 const path = require("path");
@@ -960,7 +960,7 @@ app.get("/api/betslip-recommendations/tier-accuracy", async (req, res) => {
   const filters = accuracyFilters(req.query);
   if (!filters) return res.status(400).json({error: "Invalid date range, market, or page."});
   try {
-    const {rows} = await pool.query(`${prospectiveFixtures}
+    const {rows} = await pool.query(`${accuracyFixtures}
       AND ($1::date IS NULL OR f.fixture_date >= $1)
       AND ($2::date IS NULL OR f.fixture_date <= $2)
       ORDER BY r.id`, [filters.from || null, filters.to || null]);

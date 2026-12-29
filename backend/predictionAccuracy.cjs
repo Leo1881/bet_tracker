@@ -30,6 +30,13 @@ function fixturesFromRows(rows) {
       fixtures.set(row.fixture_id, {row, scores: new Map(), outcomeRecorded: false, ai: new Map()});
     }
     const fixture = fixtures.get(row.fixture_id);
+    // The API orders rows by slip record ID. Prefer the first confirmed selection.
+    if (String(row.bet_selection ?? "").trim()) {
+      const confirmed = value => /^(win|won|loss|lost|lose|home win|away win|draw)$/i.test(String(value ?? "").trim());
+      if (!fixture.selection || (!confirmed(fixture.selection.actual_result) && confirmed(row.actual_result))) {
+        fixture.selection = row;
+      }
+    }
     const home = finalScore(row.actual_home_score);
     const away = finalScore(row.actual_away_score);
     if (home !== null && away !== null) fixture.scores.set(`${home}:${away}`, [home, away]);
@@ -48,15 +55,53 @@ const summarize = stats => {
   return {...stats, total, accuracy: total ? 100 * stats.correct / total : null};
 };
 
+function summarizeAvoids(items, settled, recommended) {
+  function group(key) {
+    const groups = new Map();
+    for (const item of items) {
+      const name = item[key];
+      if (!groups.has(name)) groups.set(name, {name, ...counts()});
+      groups.get(name)[item.outcome]++;
+    }
+    return [...groups.values()].map(summarize).sort((a,b)=>b.correct-a.correct);
+  }
+  const stats = counts();
+  for (const item of items) stats[item.outcome]++;
+  return {settled, recommended, avoids: items.length, ...summarize(stats),
+    markets: group("market"), engines: group("engine"),
+    missed: items.filter(item=>item.outcome==="correct").sort((a,b)=>b.date.localeCompare(a.date))};
+}
+
+function assessAvoid(row, selection, score, outcomeRecorded, engine) {
+  const label = String(selection?.bet_selection ?? "").trim();
+  const pick = parseScoreboardPick(label, row.home_team, row.away_team);
+  const market = pick?.market === "Double Chance" && pick.selection
+    ? (pick.selection === "home" ? "1X" : "X2")
+    : pick?.market === "Double Chance 12" ? "12" : pick?.market ?? "Unknown";
+  const outcome = !score && !outcomeRecorded ? "pending" :
+    pick ? settleScoreboardPick(pick, score, false) : "unscorable";
+  const candidate = pick?.selection && Array.isArray(row.original_candidates) &&
+    row.original_candidates.find(c=>{
+      const parsed = parseScoreboardPick(c?.recommendation?.bet, row.home_team, row.away_team);
+      return parsed?.market === pick.market && parsed.selection === pick.selection && parsed.line === pick.line;
+    });
+  const reasons = candidate?.eligibilityReasons;
+  return {id:row.fixture_id, date:row.date, home:row.home_team, away:row.away_team,
+    slip:selection?.bet_id, label, market, engine, score, outcome,
+    reason:Array.isArray(reasons) && reasons.length ? reasons.join(" · ") :
+      row.primary_reasoning || row.reasoning || "Unavailable"};
+}
+
 function buildPredictionAccuracy(rows, filters) {
   const tiers = Object.fromEntries(Object.keys(fields).map(key => [key, {...counts(), byMarket: {}}]));
   const pairs = Object.fromEntries(alternatives.map(key => [key, {
     total: 0, primaryCorrect: 0, alternativeCorrect: 0, alternativeOnly: 0, primaryOnly: 0,
   }]));
-  const details = [];
+  const details = [], avoids = [];
+  let settled = 0, recommended = 0;
   const engines = new Set();
   const byEngine = new Map();
-  for (const {row, scores, outcomeRecorded, ai} of fixturesFromRows(rows)) {
+  for (const {row, scores, outcomeRecorded, ai, selection} of fixturesFromRows(rows)) {
     const engine = row.engine_version?.trim() || "Legacy / unversioned";
     engines.add(engine);
     if (filters.engine && filters.engine !== engine) continue;
@@ -74,6 +119,13 @@ function buildPredictionAccuracy(rows, filters) {
       if (!pick) continue;
       picks[key] = {label, market: pick.market, outcome: settleScoreboardPick(pick, score, !outcomeRecorded)};
     }
+    // AVOID has no primary market. Apply only the date and engine filters here.
+    const avoid = /^avoid\b/i.test(String(row.primary_recommendation || row.recommendation || "").trim());
+    if (score && (avoid || picks.primary)) {
+      settled++;
+      if (!avoid) recommended++;
+    }
+    if (avoid) avoids.push(assessAvoid(row, selection, score, outcomeRecorded, engine));
     if (filters.market && picks.primary?.market !== filters.market) continue;
     for (const [key, {market, outcome}] of Object.entries(picks)) {
       const tier = tiers[key];
@@ -110,6 +162,7 @@ function buildPredictionAccuracy(rows, filters) {
   const page = Math.min(filters.page, pages);
   details.sort((a, b) => b.date.localeCompare(a.date) || String(a.id).localeCompare(String(b.id)));
   return {
+    opportunities: summarizeAvoids(avoids, settled, recommended),
     engines: [...engines].sort().reverse(),
     byEngine: [...byEngine].map(([engine, stats]) => ({engine, ...summarize(stats)}))
       .sort((a, b) => b.engine.localeCompare(a.engine)),
