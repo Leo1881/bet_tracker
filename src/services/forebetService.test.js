@@ -52,8 +52,13 @@ test("partial data reorders eligible picks, retaining original and excluded card
   expect(next.forebet.adjustments.every(a=>Math.abs(a.delta)<=5)).toBe(true);
   expect(()=>enhanceForebet({...rec,candidates:candidates.slice(2)},data)).toThrow(/AVOID/);
 });
-test("sparse reports, wrong teams or wrong date cannot silently change a pick",()=>{
+test("sparse reports or wrong teams cannot silently change a pick",()=>{
   expect(()=>parseForebet("Everton VS Manchester City",match)).toThrow(/Insufficient/);
   expect(()=>parseForebet(page,{...match,away_team:"Liverpool"})).toThrow(/heading/);
-  expect(()=>parseForebet(page,{...match,date:"2026-12-20"})).toThrow(/different/);
+});
+test("a different Forebet date is accepted while the card date limits historical results",()=>{
+  const data = parseForebet(page,{...match,date:"2026-12-20"});
+  expect(data.probabilities[1]).toBeCloseTo(30/99);
+  expect(data.games.length).toBeGreaterThan(0);
+  expect(data.games.every(game=>game.date < "2026-12-20")).toBe(true);
 });

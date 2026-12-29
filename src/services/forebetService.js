@@ -27,10 +27,6 @@ export function parseForebet(raw, rec, history = []) {
   }
   const date = normalizeFixtureDate(rec.date,rec.betId);
   if (!date) throw Error("Check the fixture date before recalculating.");
-  const headerDate = text.split(/head to head|last \d+ matches/i)[0].match(/(\d{2})\/(\d{2})\/(\d{4})\s+\d{1,2}:\d{2}/);
-  if (headerDate && headerDate[3]+"-"+headerDate[2]+"-"+headerDate[1] !== date) {
-    throw Error("Forebet and the card show different fixture dates. Check the fixture before applying.");
-  }
   // A team can appear in multiple sections and competitions. Count it once per day.
   const known = new Set();
   for (const m of history) {
