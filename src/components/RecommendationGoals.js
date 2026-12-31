@@ -84,7 +84,7 @@ function cell(row,key) {
     <span className="block text-xs text-gray-300">{row.side} vs {row.opponent} · {row.category} · {row.league}</span>
     {row.total<10 && <span className="text-xs text-amber-300">{row.total?"Small sample":"No history"}</span>}</>;
   if (key==="games") return value;
-  if (key in row.hits) return <>{(100*value).toFixed(1)}%
+  if (key in row.hits) return <><span className={value===1 ? "rounded bg-green-500/20 px-1 font-bold text-green-300" : undefined}>{(100*value).toFixed(1)}%</span>
     <span className="block text-xs text-gray-300">{row.hits[key]}/{row.total}</span></>;
   if (key==="match") return <>{value}
     <span className="block text-xs text-gray-300">{row.category} · Home {row.homeCount} · Away {row.awayCount}</span>

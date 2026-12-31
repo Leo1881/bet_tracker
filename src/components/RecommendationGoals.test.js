@@ -42,3 +42,13 @@ test("filters include AVOIDs and sorting follows the displayed venue averages",(
   fireEvent.change(screen.getByLabelText("Minimum games per team"),{target:{value:"3"}});
   expect(screen.getByText("No fixtures match these filters.")).toBeTruthy();
 });
+test("highlights only perfect scoring rates in both views",()=>{
+  render(<RecommendationGoals recommendations={[rec]} history={[game(10,"A","B",2,1),game(11,"A","B",1,1)]}/>);
+  function check(){
+    for (const item of screen.getAllByText("100.0%")) expect(item.classList.contains("text-green-300")).toBe(true);
+    for (const item of screen.getAllByText("50.0%")) expect(item.classList.contains("text-green-300")).toBe(false);
+  }
+  check();
+  fireEvent.click(screen.getByRole("button",{name:"Fixtures"}));
+  check();
+});
