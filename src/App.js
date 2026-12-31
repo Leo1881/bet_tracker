@@ -2699,6 +2699,7 @@ function App() {
 
           {activeTab === "recommendations" && (
             <RecommendationsTab
+              goalHistory={bets}
               selections={dashboardHistory.selections}
               blacklist={effectiveBlacklist}
               betRecommendations={betRecommendations}
