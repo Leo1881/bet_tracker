@@ -1,3 +1,4 @@
+import CardBettingHistory from "./CardBettingHistory";
 import {topTeamKey} from "../services/topTeamsReportService";
 import {sampleLabel} from "../services/recommendationEvidenceService";
 import {isTicketReady, ticketReadinessReasons} from "../services/finalSelectionService";
@@ -283,6 +284,7 @@ const SofaEnrichPanel = ({ sofaEnrich }) => {
 function RecommendationGameCard({
   onForebet, forebetDisabled, forebetReview,
   badges,
+  bettingHistory,
   rec,
   recKey,
   expanded,
@@ -495,6 +497,7 @@ function RecommendationGameCard({
           {!note && !avoid && <p>{sections[2][1]}</p>}
         </section>
       </div>}
+      {bettingHistory && <CardBettingHistory rec={rec} card={hero} history={bettingHistory} />}
       <div className="pick-footer">
         <span>Scores are not win probabilities.</span>
         <button type="button" aria-expanded={!!expanded} onClick={() => onToggleExpanded(recKey)}>

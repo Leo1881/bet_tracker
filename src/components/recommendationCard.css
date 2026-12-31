@@ -113,3 +113,15 @@
 .forebet-comparison > div:last-child { background: #123339; border-color: #418f88; color: #83e6d9; }
 .forebet-comparison span { font-size: 14px; font-weight: 650; }
 .forebet-comparison strong { display: block; margin-top: 6px; font-size: 18px; color: white; }
+
+.pick-card .bet-history { border-top:var(--rule); padding:14px 20px; font-size:14px; }
+.bet-history-team { margin-top:8px; padding:12px; background:#ffffff08; border-radius:10px; }
+.bet-history-team strong { font-size:16px; }
+.bet-history-summary { color:var(--mint); font-weight:600; margin:4px 0; }
+.bet-history summary { cursor:pointer; color:var(--muted); padding-top:6px; }
+.bet-history table { width:100%; margin-top:8px; font-variant-numeric:tabular-nums; }
+.bet-history th,.bet-history td { padding:6px; text-align:right; white-space:nowrap; }
+.bet-history th:first-child { text-align:left; }
+.bet-history tr[data-recommended="true"] { background:#71e5be18; color:var(--mint); font-weight:700; }
+.bet-history small { color:var(--gold); margin-left:8px; font-size:12px; }
+.bet-history p { color:var(--muted); font-size:13px; margin-top:6px; }

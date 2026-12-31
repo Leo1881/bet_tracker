@@ -1,3 +1,4 @@
+import {indexBettingHistory} from "./CardBettingHistory";
 import RecommendationList from "./RecommendationList";
 import {topTeamBadges} from "../services/topTeamsReportService";
 import { isTicketReady } from "../services/finalSelectionService";
@@ -212,6 +213,7 @@ const RecommendationsTab = ({
   deduplicatedBets = [],
   analysisTools,
 }) => {
+  const bettingHistory = useMemo(() => indexBettingHistory(selections), [selections]);
   const badges = useMemo(() => topTeamBadges(selections, blacklist), [selections, blacklist]);
   const [calibrationByTier, setCalibrationByTier] = useState(null);
   const [calibrationLoading, setCalibrationLoading] = useState(false);
@@ -1708,7 +1710,7 @@ const RecommendationsTab = ({
                     return (
                       <RecommendationGameCard
                       forebetReview={forebetReviews?.[rec.sourceRow]} onForebet={onForebet} forebetDisabled={forebetDisabled}
-                        badges={badges}
+                        badges={badges} bettingHistory={bettingHistory}
                         key={`ticket-${recKey}`}
                         rec={rec}
                         recKey={recKey}
@@ -1756,7 +1758,7 @@ const RecommendationsTab = ({
                   return (
                     <RecommendationGameCard
                       forebetReview={forebetReviews?.[rec.sourceRow]} onForebet={onForebet} forebetDisabled={forebetDisabled}
-                      badges={badges}
+                      badges={badges} bettingHistory={bettingHistory}
                       key={`all-${recKey}`}
                       rec={rec}
                       recKey={recKey}
