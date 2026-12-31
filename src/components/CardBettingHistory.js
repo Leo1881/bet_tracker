@@ -14,9 +14,10 @@ export function indexBettingHistory(selections) {
     if (!category || !date || !["win","loss"].includes(outcome)) continue;
     const market = family==="Over/Under" ? selection : selection==="12" ? marketNames[12] : family;
     const names = marketVenues(item).map(side=>row[side==="home"?"HOME_TEAM":"AWAY_TEAM"]).filter(Boolean);
-    // A totals or 12 bet may explicitly name a team, otherwise it covers both sides.
+    // Only attribute shared markets to the team recorded on the bet.
     const included = names.find(name=>normalize(name)===normalize(row.TEAM_INCLUDED));
-    for (const name of new Set(included ? [included] : names)) {
+    if (!included && names.length !== 1) continue;
+    for (const name of included ? [included] : names) {
       const id = key(category,name);
       if (!index.has(id)) index.set(id,[]);
       index.get(id).push({market,date,outcome,country:item.country,league:item.league});
@@ -63,7 +64,10 @@ export default function CardBettingHistory({rec,card,history}) {
   const market = marketNames[code] || (/^(Over|Under) /.test(code) ? code : null);
   const selected = code==="SW" ? card.teamForBet || card.recommendation.bet :
     code==="1X" ? rec.home_team : code==="X2" ? rec.away_team : null;
-  const names = selected ? [selected] : [rec.home_team,rec.away_team];
+  const teams = [rec.home_team,rec.away_team];
+  const included = teams.find(name=>name && normalize(name)===normalize(rec.proposedSelection?.TEAM_INCLUDED));
+  const focus = included || selected;
+  const names = focus ? [focus] : teams;
   if (!category || !date) return <div className="bet-history">Betting history unavailable without a fixture date and team category.</div>;
   return <section className="bet-history">
     <b>Your betting history · {category}</b>

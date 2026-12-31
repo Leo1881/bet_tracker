@@ -9,8 +9,8 @@ function bet(day,extra={}) {
 }
 const rows=[bet(10),bet(10),bet(11,{RESULT:"Loss",LEAGUE:"Cup"}),bet(12,{RESULT:"Pending"}),
   bet(13,{TEAM_CATEGORY:"Women",HOME_TEAM:"Other"}),bet(29),bet(30),bet(14,{BET_SELECTION:"Home Win"}),
-  bet(15,{BET_TYPE:"Double Chance",BET_SELECTION:"X 2"}),bet(16,{BET_TYPE:"Double Chance",BET_SELECTION:"1 2"}),
-  bet(17,{BET_TYPE:"Over/Under",BET_SELECTION:"Over 1.5"}),bet(18,{BET_TYPE:"Over/Under",BET_SELECTION:"Over 2.5"})];
+  bet(15,{BET_TYPE:"Double Chance",BET_SELECTION:"X 2"}),bet(16,{TEAM_INCLUDED:"City",BET_TYPE:"Double Chance",BET_SELECTION:"1 2"}),
+  bet(17,{TEAM_INCLUDED:"City",BET_TYPE:"Over/Under",BET_SELECTION:"Over 1.5"}),bet(18,{TEAM_INCLUDED:"City",BET_TYPE:"Over/Under",BET_SELECTION:"Over 2.5"})];
 const history=indexBettingHistory(prepareDashboardHistory(rows).selections);
 
 test("straight win record excludes duplicates, opponents, other categories, pending and non-prior bets",()=>{
@@ -29,5 +29,19 @@ test("X2 shows away team, shared markets show both teams",()=>{
   expect(screen.queryByText("Everton")).toBeNull();
   expect(screen.getByText(/Double Chance · 1W/)).toBeTruthy();
   rerender(<CardBettingHistory rec={rec} history={history} card={{marketKey:"Over 1.5"}}/>);
-  expect(screen.getAllByText(/Over 1.5 · 1W/)).toHaveLength(2);
+  expect(screen.getAllByText(/Over 1.5 · 1W/)).toHaveLength(1);
+  expect(screen.getByText("Everton")).toBeTruthy();
+});
+
+test("personal history follows FC Barcelona and excludes opponent and unattributed totals",()=>{
+  const fixture={...rec,home_team:"Espanyol Barcelona",away_team:"FC Barcelona",
+    proposedSelection:{TEAM_INCLUDED:"FC Barcelona"}};
+  const bets=["FC Barcelona","Espanyol Barcelona","Over 1.5"].map((team,i)=>bet(10+i,{
+    HOME_TEAM:fixture.home_team,AWAY_TEAM:fixture.away_team,TEAM_INCLUDED:team,
+    BET_TYPE:"Over/Under",BET_SELECTION:"Over 1.5",RESULT:i?"Loss":"Win"}));
+  const index=indexBettingHistory(prepareDashboardHistory(bets).selections);
+  render(<CardBettingHistory rec={fixture} history={index} card={{marketKey:"Over 1.5"}}/>);
+  expect(screen.queryByText("Espanyol Barcelona")).toBeNull();
+  expect(screen.getByText("FC Barcelona")).toBeTruthy();
+  expect(screen.getByText(/Over 1.5 · 1W \/ 0L/)).toBeTruthy();
 });
