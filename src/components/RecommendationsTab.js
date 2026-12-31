@@ -1,3 +1,4 @@
+import TopScoringFixtures from "./TopScoringFixtures";
 import TopRecommendations from "./TopRecommendations";
 import HighScoringTeams from "./HighScoringTeams";
 import RecommendationGoals from "./RecommendationGoals";
@@ -168,7 +169,6 @@ const RecommendationsTab = ({
   blacklist,
   betRecommendations,
   onForebet, forebetDisabled, forebetReviews,
-  scoringAnalysis = [],
   recommendationSortPreference = "confidence",
   setRecommendationSortPreference,
   analysisTools,
@@ -192,9 +192,6 @@ const RecommendationsTab = ({
   const [sofaByMatch, setSofaByMatch] = useState({});
   const [sofaLoading, setSofaLoading] = useState(false);
   const [sofaError, setSofaError] = useState(null);
-  const [top22ScoringSortKey, setTop22ScoringSortKey] = useState("combinedScoring");
-  const [top22ScoringSortOrder, setTop22ScoringSortOrder] = useState("desc");
-  const [top22PinnedAtTop, setTop22PinnedAtTop] = useState(true); // Keep top 22 at top when sorting
 
   // AI second opinions, keyed by game so results persist across sort/filter.
   const [aiOpinions, setAiOpinions] = useState({}); // key -> { data } | { error }
@@ -347,100 +344,6 @@ const RecommendationsTab = ({
       </div>
     );
   };
-
-  const handleTop22ScoringSort = (key) => {
-    if (top22ScoringSortKey === key) {
-      setTop22ScoringSortOrder((o) => (o === "asc" ? "desc" : "asc"));
-    } else {
-      setTop22ScoringSortKey(key);
-      setTop22ScoringSortOrder(["match", "league", "topPick"].includes(key) ? "asc" : "desc");
-    }
-  };
-
-
-  // Scoring lookup: team|country|league -> avgGoalsScored
-  const scoringLookup = useMemo(() => {
-    const map = new Map();
-    (scoringAnalysis || []).forEach((stat) => {
-      const key = `${(stat.team || "").toLowerCase().trim()}|${(stat.country || "").toLowerCase().trim()}|${(stat.league || "").toLowerCase().trim()}`;
-      map.set(key, parseFloat(stat.avgGoalsScored || 0));
-    });
-    return map;
-  }, [scoringAnalysis]);
-
-
-  // All games by scoring (combined home + away avg goals); top 22 highlighted
-  const allByScoring = useMemo(() => {
-    if (!betRecommendations || betRecommendations.length === 0) return [];
-    const country = (c) => (c || "").toLowerCase().trim();
-    const league = (l) => (l || "").toLowerCase().trim();
-    const teamKey = (t, c, l) => `${(t || "").toLowerCase().trim()}|${country(c)}|${league(l)}`;
-    return [...betRecommendations]
-      .map((rec) => {
-        const parts = (rec.match || "").split(" vs ").map((s) => s.trim());
-        const homeTeam = parts[0] || "";
-        const awayTeam = parts[1] || "";
-        const c = rec.country || "";
-        const l = rec.league || "";
-        const homeAvg = scoringLookup.get(teamKey(homeTeam, c, l)) || 0;
-        const awayAvg = scoringLookup.get(teamKey(awayTeam, c, l)) || 0;
-        const combinedScoring = homeAvg + awayAvg;
-        return { ...rec, combinedScoring, homeAvg, awayAvg };
-      })
-      .sort((a, b) => (b.combinedScoring || 0) - (a.combinedScoring || 0));
-  }, [betRecommendations, scoringLookup]);
-
-  const top22ScoringSet = useMemo(() => {
-    return new Set(allByScoring.slice(0, 22).map((r) => r.match || ""));
-  }, [allByScoring]);
-
-  // Sort helper for scoring list
-  const sortScoringList = (arr, key, order) => {
-    const list = [...arr];
-    const dir = order === "asc" ? 1 : -1;
-    list.sort((a, b) => {
-      let aVal, bVal;
-      if (key === "match") {
-        aVal = (a.match || "").toLowerCase();
-        bVal = (b.match || "").toLowerCase();
-        return dir * (aVal < bVal ? -1 : aVal > bVal ? 1 : 0);
-      }
-      if (key === "league") {
-        aVal = `${a.country || ""} ${a.league || ""}`.toLowerCase();
-        bVal = `${b.country || ""} ${b.league || ""}`.toLowerCase();
-        return dir * (aVal < bVal ? -1 : aVal > bVal ? 1 : 0);
-      }
-      if (key === "combinedScoring") {
-        return dir * ((a.combinedScoring || 0) - (b.combinedScoring || 0));
-      }
-      if (key === "topPick") {
-        const topA = a.bestBet || a.primary;
-        const topB = b.bestBet || b.primary;
-        aVal = (topA?.recommendation?.bet ?? "").toLowerCase();
-        bVal = (topB?.recommendation?.bet ?? "").toLowerCase();
-        return dir * (aVal < bVal ? -1 : aVal > bVal ? 1 : 0);
-      }
-      if (key === "confidence") {
-        const confA = (a.bestBet || a.primary)?.recommendation?.confidence ?? a.confidence ?? 0;
-        const confB = (b.bestBet || b.primary)?.recommendation?.confidence ?? b.confidence ?? 0;
-        return dir * ((confA || 0) - (confB || 0));
-      }
-      return 0;
-    });
-    return list;
-  };
-
-  // Sorted all-by-scoring (for column sorting); when pinned, top 22 stay at top
-  const sortedTop22ByScoring = useMemo(() => {
-    if (top22PinnedAtTop) {
-      const top22 = allByScoring.filter((r) => top22ScoringSet.has(r.match));
-      const rest = allByScoring.filter((r) => !top22ScoringSet.has(r.match));
-      const sortedTop = sortScoringList(top22, top22ScoringSortKey, top22ScoringSortOrder);
-      const sortedRest = sortScoringList(rest, top22ScoringSortKey, top22ScoringSortOrder);
-      return [...sortedTop, ...sortedRest];
-    }
-    return sortScoringList(allByScoring, top22ScoringSortKey, top22ScoringSortOrder);
-  }, [allByScoring, top22ScoringSet, top22ScoringSortKey, top22ScoringSortOrder, top22PinnedAtTop]);
 
   // Filter and sort recommendations
   const filteredAndSortedRecommendations = useMemo(() => {
@@ -653,101 +556,7 @@ const RecommendationsTab = ({
       {subTab === "top22Confidence" ? (
         <TopRecommendations recommendations={betRecommendations} />
       ) : subTab === "top22Scoring" ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-4">
-            <p className="text-gray-400 text-sm">
-              All games sorted by <strong className="text-white">scoring pattern</strong> (combined home + away avg goals). Top 22 by scoring are <span className="bg-green-500/20 text-green-300 px-1 rounded">highlighted</span>. Run &quot;Analyze Scoring Patterns&quot; in Scoring Analysis for data.
-            </p>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={top22PinnedAtTop}
-                onChange={(e) => setTop22PinnedAtTop(e.target.checked)}
-                className="w-3.5 h-3.5 rounded border-white/30 bg-white/10 text-green-500 focus:ring-green-500 focus:ring-offset-0"
-              />
-              <span className="text-sm text-gray-400">Keep top 22 at top</span>
-            </label>
-          </div>
-          {allByScoring.length > 0 ? (
-            <div className="tracker-table">
-              <table className="w-full">
-                <thead className="bg-white/20">
-                  <tr>
-                    <th className="px-4 py-2 text-left text-gray-400 font-semibold">#</th>
-                    <th
-                      className="px-4 py-2 text-left text-white font-semibold cursor-pointer hover:bg-white/10 select-none"
-                      onClick={() => handleTop22ScoringSort("match")}
-                    >
-                      <span className="flex items-center gap-1">
-                        Match
-                        {top22ScoringSortKey === "match" && (top22ScoringSortOrder === "asc" ? " ↑" : " ↓")}
-                      </span>
-                    </th>
-                    <th
-                      className="px-4 py-2 text-left text-gray-400 font-semibold cursor-pointer hover:bg-white/10 select-none"
-                      onClick={() => handleTop22ScoringSort("league")}
-                    >
-                      <span className="flex items-center gap-1">
-                        League
-                        {top22ScoringSortKey === "league" && (top22ScoringSortOrder === "asc" ? " ↑" : " ↓")}
-                      </span>
-                    </th>
-                    <th
-                      className="px-4 py-2 text-right text-white font-semibold cursor-pointer hover:bg-white/10 select-none"
-                      onClick={() => handleTop22ScoringSort("combinedScoring")}
-                    >
-                      <span className="flex items-center gap-1 justify-end">
-                        Combined avg
-                        {top22ScoringSortKey === "combinedScoring" && (top22ScoringSortOrder === "asc" ? " ↑" : " ↓")}
-                      </span>
-                    </th>
-                    <th
-                      className="px-4 py-2 text-left text-white font-semibold cursor-pointer hover:bg-white/10 select-none"
-                      onClick={() => handleTop22ScoringSort("topPick")}
-                    >
-                      <span className="flex items-center gap-1">
-                        Stake pick
-                        {top22ScoringSortKey === "topPick" && (top22ScoringSortOrder === "asc" ? " ↑" : " ↓")}
-                      </span>
-                    </th>
-                    <th
-                      className="px-4 py-2 text-right text-gray-400 font-semibold cursor-pointer hover:bg-white/10 select-none"
-                      onClick={() => handleTop22ScoringSort("confidence")}
-                    >
-                      <span className="flex items-center gap-1 justify-end">
-                        Confidence
-                        {top22ScoringSortKey === "confidence" && (top22ScoringSortOrder === "asc" ? " ↑" : " ↓")}
-                      </span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {sortedTop22ByScoring.map((rec, idx) => {
-                    const top = rec.bestBet || rec.primary;
-                    const pick = top?.recommendation?.bet ?? "—";
-                    const conf = top?.recommendation?.confidence ?? rec.confidence ?? 0;
-                    const isAvoid = pick === "AVOID" || pick === "No clear winner" || pick === "No clear trend";
-                    const isTop22 = top22ScoringSet.has(rec.match);
-                    return (
-                      <tr key={idx} className={`hover:bg-white/5 ${isTop22 ? "bg-green-500/10" : ""}`}>
-                        <td className="px-4 py-2 text-gray-400">{idx + 1}</td>
-                        <td className="px-4 py-2 text-white font-medium">{rec.match}</td>
-                        <td className="px-4 py-2 text-gray-300">{rec.country} · {rec.league}</td>
-                        <td className="px-4 py-2 text-right text-green-300 font-mono">{(rec.combinedScoring || 0).toFixed(1)}</td>
-                        <td className={`px-4 py-2 font-medium ${isAvoid ? "text-red-400" : "text-green-400"}`}>{pick}</td>
-                        <td className="px-4 py-2 text-right text-blue-300 font-mono">{typeof conf === "number" ? `${conf.toFixed(1)}%` : conf}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="text-center py-8 bg-white/5 rounded-lg border border-white/10">
-              <p className="text-gray-400">No recommendations yet. Run &quot;Fetch &amp; Analyze New Bets&quot;.</p>
-            </div>
-          )}
-        </div>
+        <TopScoringFixtures fixtures={betRecommendations} history={goalHistory} />
       ) : subTab === "list" ? (
         <RecommendationList recommendations={betRecommendations} preference={recommendationSortPreference} onPreference={setRecommendationSortPreference} />
       ) : subTab === "teamRecord" ? (
