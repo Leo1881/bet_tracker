@@ -42,7 +42,7 @@ export function goalIndex(history) {
   return index;
 }
 
-export function goalRow(rec,index,venue,leagueOnly) {
+export function goalRow(rec,index,venue,leagueOnly,includeRecent=false) {
   const date = normalizeFixtureDate(rec.date,rec.betId);
   const category = teamCategory(rec.team_category);
   function sample(name,isHome) {
@@ -54,6 +54,10 @@ export function goalRow(rec,index,venue,leagueOnly) {
     const stats = {team:name, opponent:isHome?rec.away_team:rec.home_team, side:isHome?"Home":"Away", match:rec.match, category,
       league:[rec.country,rec.league].filter(Boolean).join(" · "), id:(rec.sourceRow ?? rec.match)+(isHome?"H":"A"),
       total:games.length, games:games.length, minimum:games.length, hits:{}, gf:average("gf"), ga:average("ga")};
+    if (includeRecent) {
+      stats.recent = games.slice().sort((a,b)=>b.game.normalizedDate.localeCompare(a.game.normalizedDate))
+        .slice(0,5).map(item=>item.gf);
+    }
     const checks = {scored:r=>r.gf>=1, twice:r=>r.gf>=2, three:r=>r.gf>=3, cleanSheet:r=>r.ga===0};
     for (const [key,test] of Object.entries({...checks,...rates})) {
       stats.hits[key]=games.filter(item=>test(key in rates ? item.game : item)).length;
@@ -77,7 +81,7 @@ export function goalRow(rec,index,venue,leagueOnly) {
   return row;
 }
 
-function cell(row,key) {
+export function cell(row,key) {
   const value=row[key];
   if (value==null) return "—";
   if (key==="team") return <>{value}
