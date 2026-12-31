@@ -138,7 +138,7 @@ function analyzeOverUnder(matches, bet, includeUnder) {
 
 // The live UI and historical replay share market assessment and final selection.
 export function evaluateFixtureRecommendations(...args) {
-  return {...applyHybrid10(evaluateMarkets({includeUnder: false, maxImpliedDraw: 0.20}, ...args)), engineVersion: hybridVersion};
+  return {...applyHybrid10(evaluateMarkets({includeUnder: false, maxImpliedDraw: 0.20}, ...args), args[1]), engineVersion: hybridVersion};
 }
 
 // Preserve the previous v4 policy for read-only comparisons.

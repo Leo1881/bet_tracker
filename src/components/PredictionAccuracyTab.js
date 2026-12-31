@@ -10,7 +10,10 @@ const outcomeLabels = {
   correct: "Correct", incorrect: "Incorrect", push: "Push", pending: "Awaiting final score", unscorable: "Could not score",
 };
 const emptyFilters = {from: "", to: "", market: "", engine: ""};
-const engineLabel = engine => engine === forebetVersion ? "Hybrid 10 (v6) + Forebet" : engine === hybridVersion
+const engineLabel = engine => engine === forebetVersion ? "Hybrid 10 (v7) + Forebet" : engine === hybridVersion
+  ? "Hybrid 10 (v7, Rule A)"
+  : engine === "recommendation-v6@hybrid10-draw20-no-under-forebet1" ? "Hybrid 10 (v6) + Forebet"
+  : engine === "recommendation-v6@hybrid10-draw20-no-under"
   ? "Hybrid 10 (v6, draw limit 20%, no Under)"
   : engine === "recommendation-v5@hybrid10-no-under" ? "Hybrid 10 (v5, no Under)" : engine.replace(/^recommendation-/, "");
 const rate = value => value == null ? "—" : `${value.toFixed(1)}%`;

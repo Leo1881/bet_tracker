@@ -199,7 +199,7 @@ test("Under markets retain evidence but cannot enter any live tier", () => {
   const prior = evaluateBaseline(buildHistoricalMatchHistory(rows).matches,bet);
   expect(prior.best.rankingChange.originalMarket).toBe("Under 4.5");
   const live = evaluate(rows,bet);
-  expect(live.engineVersion).toBe("recommendation-v6@hybrid10-draw20-no-under");
+  expect(live.engineVersion).toBe("recommendation-v7@hybrid10-rule-a");
   const unders = live.ranked.filter(card => card.marketKey.startsWith("Under"));
   expect(unders).toHaveLength(4);
   for (const card of unders) {
@@ -252,4 +252,18 @@ describe("Hybrid 10 implied draw limit", () => {
     expect(live.best.stakeEligible).toBe(true);
     expect(live.best.marketKey).not.toBe("12");
   });
+});
+
+test("live Rule A recovers only an otherwise avoided favourite at the price limit",()=>{
+  const bet={...fixture,LEAGUE:"Liga",ODDS1:1.30,ODDS2:7,ODDSX:5};
+  for(let i=1;i<=5;i++){
+    bet[`LAST_${i}_RESULT_HOME`]="W";
+    bet[`LAST_${i}_RESULT_AWAY`]="L";
+  }
+  expect(evaluate([], {...bet,ODDS1:1.31}).best.recommendation.bet).toBe("AVOID");
+  expect(evaluate([], {...bet,recommendation:"Avoid"}).best.recommendation.bet).toBe("AVOID");
+  const live=evaluate([],bet);
+  expect(live.best).toMatchObject({marketKey:"1X",rankingChange:{rule:"avoid-rule-a"},
+    recommendation:{bet:"A or Draw",totalBets:0}});
+  expect(live.ranked.filter(c=>c.stakeEligible)).toEqual([live.best]);
 });
