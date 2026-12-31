@@ -3,7 +3,7 @@ import RecommendationList from "./RecommendationList";
 import {topTeamBadges} from "../services/topTeamsReportService";
 import { isTicketReady } from "../services/finalSelectionService";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { getTeamBetWinStats, TEAM_RECORD_COLUMNS } from "../services/teamBetWinStatsService";
+import TeamRecord from "./TeamRecord";
 import { getAiSecondOpinion, saveAiOpinionToDb } from "../services/aiService";
 import RecommendationGameCard from "./RecommendationGameCard";
 import {
@@ -31,11 +31,6 @@ const AI_MAX_RPM = 5;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Team record table: match column %; remaining % split evenly across Overall + each type column. */
-const TEAM_RECORD_MATCH_COL_PCT = 24;
-const TEAM_RECORD_DATA_COL_COUNT = 1 + TEAM_RECORD_COLUMNS.length;
-const TEAM_RECORD_EACH_DATA_COL_PCT =
-  (100 - TEAM_RECORD_MATCH_COL_PCT) / TEAM_RECORD_DATA_COL_COUNT;
 
 const CALIBRATION_BUCKETS = [
   { id: "low", label: "0–69", min: 0, max: 69.999 },
@@ -165,43 +160,6 @@ const hasAnyTicketReady = (rec) =>
 
 const HIGH_SCORING_THRESHOLD = 2; // 2 or higher
 
-/** Highlight class for Team record cells that tie for best win % */
-const TEAM_RECORD_BEST_CELL =
-  "bg-emerald-500/25 ring-1 ring-emerald-400/60 rounded-md shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]";
-
-function getTeamRecordBestHighlights(stats) {
-  if (!stats) {
-    return { maxPct: null, bestTypeKeys: new Set() };
-  }
-  const items = [];
-  for (const row of stats.byType || []) {
-    if (row?.pct != null && row.total > 0) {
-      items.push({ type: row.type, pct: Number(row.pct) });
-    }
-  }
-  if (items.length === 0) {
-    return { maxPct: null, bestTypeKeys: new Set() };
-  }
-  const maxPct = Math.max(...items.map((i) => i.pct));
-  const atMax = (p) => Math.abs(p - maxPct) < 0.04;
-  const bestTypeKeys = new Set(
-    items.filter((i) => atMax(i.pct)).map((i) => i.type),
-  );
-  return { maxPct, bestTypeKeys };
-}
-
-function formatTeamRecordBestSummary(stats, headerLabel) {
-  const { maxPct, bestTypeKeys } = getTeamRecordBestHighlights(stats);
-  if (maxPct == null || bestTypeKeys.size === 0) return null;
-  const names = [];
-  for (const col of TEAM_RECORD_COLUMNS) {
-    if (bestTypeKeys.has(col)) names.push(headerLabel(col));
-  }
-  if (names.length === 0) return null;
-  const pctLabel = Number.isInteger(maxPct) ? String(maxPct) : maxPct.toFixed(1);
-  return `${pctLabel}% — ${names.join(" · ")}`;
-}
-
 const RecommendationsTab = ({
   selections = [],
   blacklist,
@@ -210,7 +168,6 @@ const RecommendationsTab = ({
   scoringAnalysis = [],
   recommendationSortPreference = "confidence",
   setRecommendationSortPreference,
-  deduplicatedBets = [],
   analysisTools,
 }) => {
   const bettingHistory = useMemo(() => indexBettingHistory(selections), [selections]);
@@ -234,8 +191,6 @@ const RecommendationsTab = ({
   const [sofaError, setSofaError] = useState(null);
   const [goalsSortKey, setGoalsSortKey] = useState("combined");
   const [goalsSortOrder, setGoalsSortOrder] = useState("desc");
-  const [recordSortKey, setRecordSortKey] = useState("match");
-  const [recordSortOrder, setRecordSortOrder] = useState("asc");
   const [scoringSortKey, setScoringSortKey] = useState("avgGoalsScored");
   const [scoringSortOrder, setScoringSortOrder] = useState("desc");
   const [top22ConfidenceSortKey, setTop22ConfidenceSortKey] = useState("confidence");
@@ -429,15 +384,6 @@ const RecommendationsTab = ({
     } else {
       setGoalsSortKey(key);
       setGoalsSortOrder(["match", "league"].includes(key) ? "asc" : "desc");
-    }
-  };
-
-  const handleRecordSort = (key) => {
-    if (recordSortKey === key) {
-      setRecordSortOrder((o) => (o === "asc" ? "desc" : "asc"));
-    } else {
-      setRecordSortKey(key);
-      setRecordSortOrder(key === "match" ? "asc" : "desc");
     }
   };
 
@@ -873,68 +819,6 @@ const RecommendationsTab = ({
   }, [listFocus, bestTicket, filteredAndSortedRecommendations]);
 
 
-  const teamRecordRows = useMemo(() => {
-    if (!betRecommendations?.length) return [];
-    const pickTeam = (rec) =>
-      rec.bestBet?.teamForBet ||
-      rec.primary?.teamForBet ||
-      rec.secondary?.teamForBet ||
-      null;
-    return betRecommendations.map((rec) => {
-      const team = pickTeam(rec);
-      const stats =
-        team && deduplicatedBets?.length
-          ? getTeamBetWinStats(
-              deduplicatedBets,
-              team,
-              rec.country,
-              rec.league,
-            )
-          : null;
-      return { rec, team, stats };
-    });
-  }, [betRecommendations, deduplicatedBets]);
-
-  const sortedTeamRecordRows = useMemo(() => {
-    const list = [...teamRecordRows];
-    const dir = recordSortOrder === "asc" ? 1 : -1;
-    const missingSentinel =
-      recordSortOrder === "desc"
-        ? Number.NEGATIVE_INFINITY
-        : Number.POSITIVE_INFINITY;
-    const numericSortKey = (stats, key) => {
-      if (key === "overall") {
-        const v = stats?.overall?.pct;
-        if (v == null || Number.isNaN(v)) return missingSentinel;
-        return v;
-      }
-      const row = stats?.byType?.find((r) => r.type === key);
-      const v = row?.pct;
-      if (v == null || Number.isNaN(v)) return missingSentinel;
-      return v;
-    };
-    list.sort((a, b) => {
-      if (recordSortKey === "match") {
-        const av = (a.rec.match || "").toLowerCase();
-        const bv = (b.rec.match || "").toLowerCase();
-        return dir * (av < bv ? -1 : av > bv ? 1 : 0);
-      }
-      const aVal = numericSortKey(a.stats, recordSortKey);
-      const bVal = numericSortKey(b.stats, recordSortKey);
-      return dir * (aVal - bVal);
-    });
-    return list;
-  }, [teamRecordRows, recordSortKey, recordSortOrder]);
-
-  const teamRecordColumnHeader = (label) => {
-    if (label === "Double Chance 12") return "DC 12";
-    if (label === "Straight Win") return "Str. Win";
-    if (label === "Double Chance") return "D. Ch.";
-    if (label.startsWith("Over ")) return `O ${label.slice(5)}`;
-    if (label.startsWith("Under ")) return `U ${label.slice(6)}`;
-    return label;
-  };
-
   return (
     <div className="tracker-panel">
       <h3 className="tracker-heading mb-4">
@@ -1226,131 +1110,7 @@ const RecommendationsTab = ({
       ) : subTab === "list" ? (
         <RecommendationList recommendations={betRecommendations} preference={recommendationSortPreference} onPreference={setRecommendationSortPreference} />
       ) : subTab === "teamRecord" ? (
-        <div className="space-y-4">
-          <p className="text-gray-400 text-sm">
-            <strong className="text-white">Your record on the Best Bet team</strong> in the same country &amp; league as each game. Overall and per-type win % (resolved bets only). Over: 0.5, 1.5, 2.5 · Under: 3.5, 4.5, 5.5. Bets outside those buckets still count in Overall only. Each row shows <span className="text-emerald-300">Best:</span> among bet types only (not Overall) and highlights those column(s). Click a column header to sort. Team matches <code className="text-gray-400">TEAM_INCLUDED</code> in your history.
-          </p>
-          {sortedTeamRecordRows.length > 0 ? (
-            <div className="tracker-table">
-              <table className="w-full min-w-[1350px] table-fixed border-collapse">
-                <colgroup>
-                  <col style={{ width: `${TEAM_RECORD_MATCH_COL_PCT}%` }} />
-                  {Array.from({ length: TEAM_RECORD_DATA_COL_COUNT }, (_, i) => (
-                    <col
-                      key={i}
-                      style={{ width: `${TEAM_RECORD_EACH_DATA_COL_PCT}%` }}
-                    />
-                  ))}
-                </colgroup>
-                <thead className="bg-white/20">
-                  <tr>
-                    <th
-                      className="px-3 py-2.5 text-left text-white font-semibold text-sm cursor-pointer hover:bg-white/10 select-none align-bottom"
-                      onClick={() => handleRecordSort("match")}
-                    >
-                      Match
-                      {recordSortKey === "match" && (recordSortOrder === "asc" ? " ↑" : " ↓")}
-                    </th>
-                    <th
-                      className="px-2 py-2.5 text-right text-green-300 font-semibold text-sm cursor-pointer hover:bg-white/10 select-none align-bottom"
-                      onClick={() => handleRecordSort("overall")}
-                    >
-                      Overall
-                      {recordSortKey === "overall" && (recordSortOrder === "asc" ? " ↑" : " ↓")}
-                    </th>
-                    {TEAM_RECORD_COLUMNS.map((label) => (
-                      <th
-                        key={label}
-                        className="px-2 py-2.5 text-center text-gray-300 font-semibold text-sm leading-tight cursor-pointer hover:bg-white/10 select-none align-bottom break-words"
-                        onClick={() => handleRecordSort(label)}
-                        title={label}
-                      >
-                        {teamRecordColumnHeader(label)}
-                        {recordSortKey === label && (recordSortOrder === "asc" ? " ↑" : " ↓")}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10">
-                  {sortedTeamRecordRows.map(({ rec, team, stats }, idx) => {
-                    const byTypeMap = {};
-                    (stats?.byType || []).forEach((row) => {
-                      byTypeMap[row.type] = row;
-                    });
-                    const best = getTeamRecordBestHighlights(stats);
-                    const bestSummary =
-                      stats && formatTeamRecordBestSummary(stats, teamRecordColumnHeader);
-                    return (
-                      <tr key={idx} className="hover:bg-white/5 align-top">
-                        <td className="px-3 py-3 align-top break-words">
-                          <div className="text-white font-medium text-sm">{rec.match}</div>
-                          <div className="text-gray-400 text-sm mt-1">
-                            {rec.country} · {rec.league}
-                          </div>
-                          <div className="text-gray-500 text-sm mt-0.5">
-                            Pick: {team || "—"}
-                          </div>
-                          {bestSummary && (
-                            <div
-                              className="text-emerald-300 text-sm mt-1.5 font-semibold break-words"
-                              title="Highest win rate among bet type columns in this row"
-                            >
-                              Best: {bestSummary}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-2 py-3 text-right font-mono text-sm align-top">
-                          {stats ? (
-                            <div>
-                              <span className="text-green-300 text-base">{stats.overall.pct}%</span>
-                              <div className="text-gray-500 text-sm font-sans mt-0.5">
-                                {stats.overall.wins}W-{stats.overall.losses}L
-                              </div>
-                            </div>
-                          ) : team ? (
-                            <span className="text-gray-500 text-sm">No history</span>
-                          ) : (
-                            <span className="text-gray-500">—</span>
-                          )}
-                        </td>
-                        {TEAM_RECORD_COLUMNS.map((typeKey) => {
-                          const row = byTypeMap[typeKey];
-                          const hasData = row && row.total > 0 && row.pct != null;
-                          const typeHighlight = hasData && best.bestTypeKeys.has(typeKey);
-                          return (
-                            <td
-                              key={typeKey}
-                              className={`px-2 py-3 text-center text-sm align-top ${
-                                typeHighlight ? TEAM_RECORD_BEST_CELL : ""
-                              }`}
-                            >
-                              {hasData ? (
-                                <div>
-                                  <span className="text-blue-300 font-mono text-base">{row.pct}%</span>
-                                  <div className="text-gray-500 text-sm mt-0.5 leading-snug">
-                                    {row.wins}W-{row.losses}L
-                                  </div>
-                                </div>
-                              ) : (
-                                <span className="text-gray-600 text-sm">—</span>
-                              )}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="text-center py-8 bg-white/5 rounded-lg border border-white/10">
-              <p className="text-gray-400">
-                No recommendations yet. Run analysis first.
-              </p>
-            </div>
-          )}
-        </div>
+        <TeamRecord recommendations={betRecommendations} history={bettingHistory} />
       ) : subTab === "goals" ? (
         <div className="space-y-4">
           <p className="text-gray-400 text-sm">

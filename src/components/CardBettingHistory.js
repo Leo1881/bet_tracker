@@ -57,7 +57,7 @@ function Records({title,rows,market}) {
   </details>;
 }
 
-export default function CardBettingHistory({rec,card,history}) {
+export function recordsForFixture(rec,card,history) {
   const category = teamCategory(rec.team_category);
   const date = normalizeFixtureDate(rec.date,rec.betId);
   const code = card?.marketKey;
@@ -68,22 +68,30 @@ export default function CardBettingHistory({rec,card,history}) {
   const included = teams.find(name=>name && normalize(name)===normalize(rec.proposedSelection?.TEAM_INCLUDED));
   const focus = included || selected;
   const names = focus ? [focus] : teams;
-  if (!category || !date) return <div className="bet-history">Betting history unavailable without a fixture date and team category.</div>;
+  const available = Boolean(category && date);
+  const records = names.map(name=>{
+    const items = available ? (history.get(key(category,name)) || []).filter(i=>i.date<date) : [];
+    const sameLeague = items.filter(i=>i.country && i.league && i.country===normalize(rec.country) && i.league===normalize(rec.league));
+    return {name,market,overall:summarize(items,market), league:summarize(sameLeague,market)};
+  });
+  return {category,available,records};
+}
+
+export default function CardBettingHistory({rec,card,history}) {
+  const {category,available,records} = recordsForFixture(rec,card,history);
+  if (!available) return <div className="bet-history">Betting history unavailable without a fixture date and team category.</div>;
   return <section className="bet-history">
     <b>Your betting history · {category}</b>
-    {names.map(name=>{
-      const items = (history.get(key(category,name)) || []).filter(i=>i.date<date);
-      const overall = summarize(items,market);
-      const sameLeague = items.filter(i=>i.country && i.league && i.country===normalize(rec.country) && i.league===normalize(rec.league));
+    {records.map(({name,market,overall,league})=>{
       const top = overall[0];
       return <div key={name} className="bet-history-team">
         <strong>{name}</strong>
         {market && <div className="bet-history-summary">{market} · {top.bets ?
           <>{top.wins}W / {top.losses}L · {top.rate}{top.bets<10 && <small>Small sample</small>}</> :
           "No settled bets"}</div>}
-        {items.length ? <>
+        {overall.some(r=>r.bets) ? <>
           <Records title="Overall history" rows={overall} market={market}/>
-          <Records title="Same league history" rows={summarize(sameLeague,market)} market={market}/>
+          <Records title="Same league history" rows={league} market={market}/>
         </> : !market && <p>No settled bets.</p>}
       </div>;
     })}
