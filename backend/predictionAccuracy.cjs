@@ -1,4 +1,4 @@
-const {projectFixture} = require("./fixturePersistence.cjs");
+const {projectFixture, isVoid} = require("./fixturePersistence.cjs");
 const {parseScoreboardPick, settleScoreboardPick} = require("./recommendationSettlement.cjs");
 
 const markets = ["Straight Win", "Double Chance", "Double Chance 12", "Over/Under", "Unclassified"];
@@ -25,6 +25,7 @@ function finalScore(value) {
 function fixturesFromRows(rows) {
   const fixtures = new Map();
   for (const raw of rows) {
+    if (isVoid(raw.actual_result)) continue;
     const row = projectFixture(raw);
     if (!fixtures.has(row.fixture_id)) {
       fixtures.set(row.fixture_id, {row, scores: new Map(), outcomeRecorded: false, ai: new Map()});

@@ -20,6 +20,13 @@ function originalPrediction(row, generatedAt) {
   return prediction;
 }
 
+const isVoid = value => /^(void|voided|postponed)$/i.test(String(value ?? "").trim());
+const voidSQL = "lower(trim(coalesce(actual_result,''))) IN ('void','voided','postponed')";
+const settlement = (prefix = "") => `(${voidSQL} OR (lower(trim(coalesce(actual_result,''))) IN
+  ('win','won','loss','lost','lose','home win','away win','draw')
+  AND ${prefix}actual_home_score IS NOT NULL AND ${prefix}actual_away_score IS NOT NULL))`;
+const settledSQL = settlement();
+
 // A confirmed selection on any slip can settle the shared fixture.
 const confirmedFixture = `EXISTS (SELECT 1 FROM betslip_recommendations confirmed
   WHERE confirmed.fixture_id = f.id
@@ -33,7 +40,7 @@ const joinFixtures = (extra = "") => `SELECT r.*, ${extra} ${confirmedFixture} A
 const fixtureJoin = joinFixtures();
 // A repeat upload can share the exact same inputs with a different engine.
 // Prefer the run recorded when this slip first acquired the fixture.
-const betslipJoin = joinFixtures(`(
+const betslipJoin = joinFixtures(`NOT ${settlement("r.")} AS slip_pending, (
   SELECT p.prediction FROM fixture_input_snapshots s
   JOIN fixture_prediction_runs p ON p.snapshot_id = s.id
   WHERE s.fixture_id = r.fixture_id AND p.bet_id = r.bet_id
@@ -65,10 +72,11 @@ const accuracyFixtures = `${joinFixtures(`(
 ) AS original_candidates,`)} ${liveFilter}`;
 
 const settledProspective = `${prospectiveFixtures}
-  AND ${confirmedFixture} AND f.actual_home_score IS NOT NULL AND f.actual_away_score IS NOT NULL
+  AND NOT (${voidSQL}) AND ${confirmedFixture} AND f.actual_home_score IS NOT NULL AND f.actual_away_score IS NOT NULL
   ORDER BY r.id`;
 
 function projectFixture({original_prediction, fixture_date_iso, fixture_home_score, fixture_away_score, ...row}) {
+  const voided = isVoid(row.actual_result);
   const confirmed = row.fixture_confirmed ??
     /^(win|won|loss|lost|lose|home win|away win|draw)$/i.test(String(row.actual_result ?? "").trim());
   const {capture_kind, recommendation_generated_at, ...prediction} = original_prediction;
@@ -78,10 +86,10 @@ function projectFixture({original_prediction, fixture_date_iso, fixture_home_sco
     date: fixture_date_iso,
     original_capture_kind: capture_kind ?? null,
     original_recommendation_generated_at: recommendation_generated_at ?? null,
-    actual_result: confirmed ? row.actual_result : null,
-    actual_home_score: confirmed ? fixture_home_score ?? row.actual_home_score : null,
-    actual_away_score: confirmed ? fixture_away_score ?? row.actual_away_score : null,
+    actual_result: voided || confirmed ? row.actual_result : null,
+    actual_home_score: !voided && confirmed ? fixture_home_score ?? row.actual_home_score : null,
+    actual_away_score: !voided && confirmed ? fixture_away_score ?? row.actual_away_score : null,
   };
 }
 
-module.exports = {accuracyFixtures, betslipJoin, projectBetslip, confirmedFixture, predictionFields, originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture};
+module.exports = {isVoid, voidSQL, settledSQL, accuracyFixtures, betslipJoin, projectBetslip, confirmedFixture, predictionFields, originalPrediction, fixtureJoin, prospectiveFixtures, settledProspective, projectFixture};

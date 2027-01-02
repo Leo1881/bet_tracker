@@ -3,6 +3,18 @@ import React, { useState, useEffect } from "react";
 import { fetchSheetData } from "../utils/fetchSheetData";
 import { debugLog } from "../utils/debug";
 
+const isVoid = match => /^(void|voided|postponed)$/i.test(String(match.actual_result ?? "").trim());
+
+async function loadStatuses() {
+  const response = await fetch("/api/betslip-recommendations/bet-ids?status=1", {cache:"no-store"});
+  if (!response.ok) throw new Error("Could not load betslip status.");
+  const slips = await response.json();
+  if (!Array.isArray(slips) || slips.some(slip => !Number.isInteger(slip.pending))) {
+    throw new Error("Restart the updated backend to load betslip status.");
+  }
+  return slips;
+}
+
 function avoidOutcome({primary_recommendation, recommendation, bet_selection, actual_result}) {
   const pick = String(primary_recommendation || recommendation || "").trim();
   if (!/^avoid\b/i.test(pick)) return null;
@@ -20,16 +32,17 @@ function hasSettlement(rec) {
 }
 
 function isScoredPick(match) {
-  return !avoidOutcome(match) && !match.analysis.isPending &&
+  return !isVoid(match) && !avoidOutcome(match) && !match.analysis.isPending &&
     asBoolOrNull(match.system_prediction_accurate) !== null;
 }
 
 function summarizeBetslip(matches) {
-  const summary = {total: matches.length, correct: 0, wrong: 0, pending: 0, unscored: 0,
+  const summary = {total: matches.length, voided: 0, correct: 0, wrong: 0, pending: 0, unscored: 0,
     avoid: {loss: 0, win: 0, unscored: 0}};
   for (const match of matches) {
     const avoided = avoidOutcome(match);
-    if (avoided) summary.avoid[avoided]++;
+    if (isVoid(match)) summary.voided++;
+    else if (avoided) summary.avoid[avoided]++;
     else if (match.analysis.isPending) summary.pending++;
     else if (!isScoredPick(match)) summary.unscored++;
     else if (match.analysis.isCorrect) summary.correct++;
@@ -105,12 +118,35 @@ const RecommendationAnalysisTab = ({
 
   const [bulkProgress, setBulkProgress] = useState(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [statusError, setStatusError] = useState("");
+  const outstanding = availableBetslips.filter(slip => slip.pending > 0);
+  const toggleVoid = async match => {
+    const voided = !isVoid(match);
+    const action = voided ? "Mark as void" : "Undo void";
+    if (!window.confirm(action + " — " + match.home_team + " vs " + match.away_team + "? " +
+      (voided ? "This game will be excluded from accuracy and pending counts on this slip."
+        : "If Sheet1 still says Void or Postponed, the next comparison will void it again."))) return;
+    setComparingLocal(true);
+    setBulkProgress(null);
+    try {
+      const response = await fetch("/api/betslip-recommendations/void", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({id:Number(match.id), bet_id:selectedBetslip, voided})
+      });
+      if (!response.ok) throw new Error((await response.json()).error || "Could not update fixture.");
+    } catch (error) { alert(error.message); }
+    finally {
+      setComparingLocal(false);
+      setRefreshVersion(v => v + 1);
+    }
+  };
+
   const handleCompareAll = async () => {
     if (comparingLocal || !availableBetslips.length) return;
-    if (!window.confirm("Re-analyze all stored betslips using Sheet1 results?")) return;
+    if (!window.confirm("Update outstanding games from Sheet1? Completed betslips will be skipped.")) return;
     setComparingLocal(true);
-    const ids = [...new Set(availableBetslips)];
-    const report = { done: 0, count: ids.length, updated: 0, total: 0, skipped: [], failed: [] };
+    const ids = outstanding.map(slip => slip.bet_id);
+    const report = { done: 0, count: ids.length, completed: availableBetslips.length - ids.length, conflicts: 0, updated: 0, total: 0, skipped: [], failed: [] };
     setBulkProgress({...report});
     try {
       const rows = await fetchSheetData("Sheet1");
@@ -129,10 +165,11 @@ const RecommendationAnalysisTab = ({
           else {
             const response = await fetch("/api/betslip-recommendations/compare", {
               method: "POST", headers: {"Content-Type": "application/json"},
-              body: JSON.stringify({bet_id: id, results: matches.map(toComparisonRow)})
+              body: JSON.stringify({bet_id: id, outstandingOnly:true, results: matches.map(toComparisonRow)})
             });
             if (!response.ok) throw new Error("HTTP " + response.status);
             const data = await response.json();
+            report.conflicts += Number(data.conflicts || 0);
             report.updated += Number(data.updated || 0);
             report.total += Number(data.total || 0);
           }
@@ -170,8 +207,7 @@ const RecommendationAnalysisTab = ({
       setStoredResults(null);
       setComparisonResults(null);
       setSelectedBetslip("");
-      const ids = await fetch("/api/betslip-recommendations/bet-ids");
-      if (ids.ok) setAvailableBetslips(await ids.json());
+      setRefreshVersion(v => v + 1);
       alert("Deleted " + result.deleted + " records.");
     } catch (error) { alert(error.message); }
     finally { setComparingLocal(false); }
@@ -179,20 +215,17 @@ const RecommendationAnalysisTab = ({
 
   // Fetch available betslips from new API (betslip_recommendations)
   useEffect(() => {
-    const fetchAvailableBetslips = async () => {
-      try {
-        const response = await fetch("/api/betslip-recommendations/bet-ids");
-        if (response.ok) {
-          const betIds = await response.json();
-          setAvailableBetslips(Array.isArray(betIds) ? betIds : []);
-        }
-      } catch (error) {
-        console.error("Error fetching available betslips:", error);
+    let active = true;
+    loadStatuses().then(slips => {
+      if (active) {
+        setAvailableBetslips(slips);
+        setStatusError("");
       }
-    };
-
-    fetchAvailableBetslips();
-  }, []);
+    }).catch(error => {
+      if (active) setStatusError(error.message);
+    });
+    return () => { active = false; };
+  }, [refreshVersion]);
 
   // Fetch games for selected betslip from new API (betslip_recommendations)
   useEffect(() => {
@@ -245,6 +278,8 @@ const RecommendationAnalysisTab = ({
               failureReason = `Recommendation: ${rec.recommendation}. Result: ${rec.actual_result}`;
             }
             return {
+              id: rec.id,
+              slipPending: rec.slip_pending ?? !rec.actual_result,
               bet_id: rec.bet_id,
               game_id: rec.game_id,
               capture_kind: rec.capture_kind,
@@ -366,170 +401,10 @@ const RecommendationAnalysisTab = ({
         console.warn("No debug in API response");
       }
       console.groupEnd();
-      const d = data.debug || {};
-      const hint =
-        d.rowsWithResult !== undefined && d.rowsWithResult < rowsForBet.length
-          ? `\n\n⚠️ Only ${d.rowsWithResult} of ${rowsForBet.length} Sheet1 rows have a RESULT value. Fill in Win/Loss for all games on Sheet1.`
-          : d.rowsWithHomeAway !== undefined && d.rowsWithHomeAway < rowsForBet.length
-          ? `\n\n⚠️ Only ${d.rowsWithHomeAway} of ${rowsForBet.length} Sheet1 rows have home/away teams. Check column names (HOME_TEAM, AWAY_TEAM or Match).`
-          : rowsForBet.length > 1 && data.updated < data.total
-          ? "\n\n⚠️ Open browser console (F12 → Console) and look for [Compare Debug] to see sample keys."
-          : "";
-      alert(
-        `Updated ${data.updated} of ${data.total} games.\n\n` +
-        `Sent ${rowsForBet.length} rows from Sheet1 for this betslip.\n` +
-        (data.conflicts ? `\n\n${data.conflicts} conflicting result records require review.` : "") + hint
-      );
-
-      // Refresh stored results after comparison
-      const response = await fetch(
-        `/api/betslip-recommendations?bet_id=${encodeURIComponent(selectedBetslip)}`
-      );
-      if (response.ok) {
-        const recommendations = await response.json();
-
-          // Convert stored recommendations to the format expected by the UI
-          const matched = recommendations.map((rec) => {
-            debugLog(
-              `Processing recommendation: ${rec.home_team} vs ${rec.away_team}, actual_result: "${rec.actual_result}"`
-            );
-            // Determine if the prediction was correct
-            let isCorrect = false;
-            let isPending = false;
-
-            // Use server-evaluated system_prediction_accurate only; avoid prediction_accurate/analysis_type fallbacks
-            const effectiveAccurate = rec.system_prediction_accurate;
-            const effectiveAccurateBool =
-              effectiveAccurate === true || effectiveAccurate === "true";
-
-            // Check if this is a pending result (no actual_result entered yet)
-            if (!hasSettlement(rec)) {
-              isPending = true;
-              isCorrect = false; // Pending results are neither correct nor wrong
-              debugLog(
-                `Game: ${rec.home_team} vs ${rec.away_team} - PENDING (no actual_result)`
-              );
-            } else if (effectiveAccurateBool) {
-              isCorrect = true;
-              isPending = false;
-            } else if (
-              effectiveAccurate === false ||
-              effectiveAccurate === "false"
-            ) {
-              isCorrect = false;
-              isPending = false;
-            } else if (rec.actual_result && rec.actual_result.trim() !== "") {
-              // Server could not evaluate — do not invent correctness from Win/Loss labels
-              isCorrect = false;
-              isPending = false;
-            }
-
-            // Generate detailed failure analysis
-            let failureReason = "";
-            let confidenceAnalysis = {};
-
-            if (
-              !isPending &&
-              asBoolOrNull(rec.system_prediction_accurate) === false &&
-              !avoidOutcome(rec)
-            ) {
-              const betType = rec.bet_type?.toLowerCase() || "";
-              const recommendedTeam = rec.recommendation;
-
-              // Basic failure reason based on bet type
-              if (betType.includes("win")) {
-                failureReason = `Predicted ${recommendedTeam} to win but they lost`;
-              } else if (betType.includes("double chance")) {
-                failureReason = "Predicted double chance but got loss";
-              } else if (
-                betType.includes("over/under") ||
-                betType.includes("over") ||
-                betType.includes("under")
-              ) {
-                failureReason = `Predicted ${rec.bet_selection} but got loss`;
-              } else if (betType.includes("avoid")) {
-                failureReason = `Predicted to avoid ${recommendedTeam} but they won`;
-              } else {
-                failureReason = `Predicted ${rec.bet_selection} but got loss`;
-              }
-
-              // Add detailed confidence analysis
-              const breakdown = rec.confidence_breakdown || {};
-
-              if (breakdown.team >= 7) {
-                confidenceAnalysis.team = {
-                  wasHigh: true,
-                  issue:
-                    "High team confidence but team lost - possibly poor recent form not captured",
-                };
-              }
-
-              if (breakdown.homeAway >= 7) {
-                confidenceAnalysis.homeAway = {
-                  wasHigh: true,
-                  issue:
-                    "High home/away confidence but advantage didn't matter",
-                };
-              }
-
-              if (breakdown.league >= 7) {
-                confidenceAnalysis.league = {
-                  wasHigh: true,
-                  issue:
-                    "High league confidence but league trends didn't apply",
-                };
-              }
-
-              if (breakdown.odds >= 7) {
-                confidenceAnalysis.odds = {
-                  wasHigh: true,
-                  issue: "High odds confidence but market was wrong",
-                };
-              }
-            }
-
-            return {
-              bet_id: rec.bet_id,
-              game_id: rec.game_id,
-              capture_kind: rec.capture_kind,
-              date: rec.date,
-              home_team: rec.home_team,
-              away_team: rec.away_team,
-              recommendation: rec.recommendation,
-              primary_recommendation: rec.primary_recommendation,
-              secondary_recommendation: rec.secondary_recommendation,
-              tertiary_recommendation: rec.tertiary_recommendation,
-              bet_type: rec.bet_type,
-              bet_selection: rec.bet_selection,
-              confidence_score: rec.confidence_score,
-              actual_result: rec.actual_result,
-              actual_home_score: rec.actual_home_score,
-              actual_away_score: rec.actual_away_score,
-              system_primary_correct: asBoolOrNull(rec.system_primary_correct),
-              system_secondary_correct: asBoolOrNull(rec.system_secondary_correct),
-              system_tertiary_correct: asBoolOrNull(rec.system_tertiary_correct),
-              system_prediction_accurate: rec.system_prediction_accurate,
-              prediction_accurate: rec.system_prediction_accurate != null ? rec.system_prediction_accurate : rec.prediction_accurate,
-              your_bet_won: rec.your_bet_won,
-              analysis_type: rec.analysis_type,
-              insight: rec.insight,
-              analysis: {
-                isCorrect: isCorrect,
-                isPending: isPending,
-                failureReason: failureReason || null,
-                confidenceAnalysis: confidenceAnalysis,
-                analysisType: rec.analysis_type || "",
-                insight: rec.insight || "",
-              },
-            };
-          });
-
-          setStoredResults({
-            matched: matched,
-            unmatched: [],
-            analysis: summarizeBetslip(matched),
-          });
-        }
+      alert(`Updated ${data.updated} of ${data.total} games.` +
+        (data.conflicts ? ` ${data.conflicts} conflicting results require review.` : ""));
+      setBulkProgress(null);
+      setRefreshVersion(v => v + 1);
     } catch (error) {
       console.error("Comparison failed:", error);
       alert(`❌ Error comparing recommendations: ${error.message}`);
@@ -556,9 +431,11 @@ const RecommendationAnalysisTab = ({
       } else if (selectedFilter === "wrong") {
         filtered = filtered.filter((match) => isScoredPick(match) && !match.analysis.isCorrect);
       } else if (selectedFilter === "pending") {
-        filtered = filtered.filter((match) => match.analysis.isPending && !avoidOutcome(match));
+        filtered = filtered.filter((match) => !isVoid(match) && match.slipPending);
       } else if (selectedFilter === "avoid") {
-        filtered = filtered.filter(avoidOutcome);
+        filtered = filtered.filter(match => !isVoid(match) && avoidOutcome(match));
+      } else if (selectedFilter === "void") {
+        filtered = filtered.filter(isVoid);
       }
 
       return filtered;
@@ -654,9 +531,9 @@ const RecommendationAnalysisTab = ({
           className="px-3 py-2 rounded-lg bg-white/10 text-white border border-white/20 w-full max-w-md"
         >
           <option value="">Choose a betslip...</option>
-          {availableBetslips.map((betId) => (
+          {availableBetslips.map(({bet_id: betId, pending}) => (
             <option key={betId} value={betId}>
-              {betId}
+              {betId} · {pending ? "🟡 In Progress · " + pending + " pending" : "🟢 Completed"}
             </option>
           ))}
         </select>
@@ -683,15 +560,16 @@ const RecommendationAnalysisTab = ({
             ? "🔄 Re-analyze Recommendations"
             : "🔍 Compare Recommendations vs Results"}
         </button>
-        <button onClick={handleCompareAll} disabled={comparingLocal || !availableBetslips.length}
+        <button onClick={handleCompareAll} disabled={comparingLocal || !outstanding.length || Boolean(statusError)}
           className="ml-3 px-6 py-3 rounded-lg bg-blue-600 text-white font-semibold disabled:opacity-50">
-          Re-analyze All Betslips
+          Update Outstanding Betslips ({outstanding.length})
         </button>
         <button onClick={handleDeleteBatch} disabled={comparingLocal || !selectedBetslip} className="ml-3 px-4 py-3 rounded-lg bg-red-700 text-white disabled:opacity-50">Delete Upload Batch</button>
+        {statusError && <p role="alert">{statusError}</p>}
         {bulkProgress && (
           <div className="mt-3 text-sm text-gray-300" role="status">
-            <p>Processed {bulkProgress.done} of {bulkProgress.count} betslips. Updated {bulkProgress.updated} of {bulkProgress.total} recommendations in successful requests.</p>
-            <p>Skipped (no Sheet1 rows): {bulkProgress.skipped.length}. Errors: {bulkProgress.failed.length}.</p>
+            <p>Completed betslips skipped: {bulkProgress.completed}. Processed {bulkProgress.done} of {bulkProgress.count} betslips. Updated {bulkProgress.updated} of {bulkProgress.total} recommendations in successful requests.</p>
+            <p>Skipped (no Sheet1 rows): {bulkProgress.skipped.length}. Conflicts: {bulkProgress.conflicts}. Errors: {bulkProgress.failed.length}.</p>
             {bulkProgress.skipped.length > 0 && <p>Skipped IDs: {bulkProgress.skipped.join(", ")}</p>}
             {bulkProgress.failed.length > 0 && <p>{bulkProgress.failed.join("; ")}</p>}
           </div>
@@ -721,6 +599,7 @@ const RecommendationAnalysisTab = ({
               <option value="correct">✅ Correct Only</option>
               <option value="wrong">❌ Wrong Only</option>
               <option value="pending">⏳ Pending Only</option>
+              <option value="void">Void / Postponed</option>
               <option value="avoid">AVOID Only</option>
             </select>
           </div>
@@ -730,11 +609,12 @@ const RecommendationAnalysisTab = ({
       {/* Results Summary */}
       {selectedBetslip && summary && (
         <section aria-label="Betslip summary" className="mb-6 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {[
               ["Total Fixtures", summary.total],
-              ["Actual Recommendations", summary.total - avoided],
+              ["Actual Recommendations", summary.total - avoided - (summary.voided || 0)],
               ["AVOID", avoided],
+              ["Void / Postponed", summary.voided || 0],
             ].map(([label, count]) => (
               <div className="tracker-card" key={label}>
                 <div className="text-2xl font-bold text-white">{count}</div>
@@ -758,7 +638,7 @@ const RecommendationAnalysisTab = ({
                 {evaluated ? `${(100 * summary.correct / evaluated).toFixed(1)}%` : "N/A"}
               </div>
               <div className="text-gray-300 text-sm">Stored betslip accuracy</div>
-              <div className="text-gray-400 text-xs">Excludes AVOID, pending, and unscorable picks</div>
+              <div className="text-gray-400 text-xs">Excludes voids, AVOID, pending, and unscorable picks</div>
             </div>
           </div>
           {summary.unscored > 0 && (
@@ -856,7 +736,7 @@ const RecommendationAnalysisTab = ({
                   <tr
                     key={index}
                     className={`border-b border-white/10 ${
-                      avoidOutcome(match) === "loss" || (isScoredPick(match) && match.analysis.isCorrect)
+                      (!isVoid(match) && avoidOutcome(match) === "loss") || (isScoredPick(match) && match.analysis.isCorrect)
                         ? "bg-green-500/5"
                         : avoidOutcome(match) === "win" || isScoredPick(match) ? "bg-red-500/5" : ""
                     }`}
@@ -901,12 +781,19 @@ const RecommendationAnalysisTab = ({
                         : "—"}
                     </td>
                     <td className="py-3 px-2 text-white font-bold">
-                      {match.actual_result === "Win"
+                      {isVoid(match) ? <span className="text-orange-300">🟠 Void / Postponed</span>
+                        : match.actual_result === "Win"
                         ? "✅ WIN"
                         : match.actual_result === "Loss"
                         ? "❌ LOSS"
                         : match.actual_result || "⏳ PENDING"}
-                      {avoidOutcome(match) && <span className="block text-xs font-normal text-gray-300">
+                      {match.id && (isVoid(match) || match.slipPending) && (
+                        <button type="button" disabled={comparingLocal} onClick={() => toggleVoid(match)}
+                          className="block mt-2 px-3 py-1 rounded border border-orange-400 text-orange-300 text-sm disabled:opacity-50">
+                          {isVoid(match) ? "Undo Void" : "Mark as Void"}
+                        </button>
+                      )}
+                      {!isVoid(match) && avoidOutcome(match) && <span className="block text-xs font-normal text-gray-300">
                         {{loss: "AVOID helped", win: "AVOID missed", unscored: "AVOID unscored"}[avoidOutcome(match)]}
                       </span>}
                     </td>

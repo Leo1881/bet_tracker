@@ -16,3 +16,8 @@ test("live goals stay out of history and team form without altering source value
 test.each(["", "2x", -1, null])("a result without two valid scores stays pending (%s)", AWAY_SCORE => {
   expect(sheetHistoryRow({...fixture, RESULT:"Win", AWAY_SCORE})).toMatchObject({RESULT:"", HOME_SCORE:null});
 });
+
+test.each(["Postponed", "Void", "POSTPONED"])("%s survives import without live goals", RESULT => {
+  expect(sheetHistoryRow({...fixture, RESULT})).toMatchObject({RESULT, HOME_SCORE:null, AWAY_SCORE:null});
+  expect(indexForm([{...fixture, RESULT}], "2026-12-19")).toEqual([]);
+});

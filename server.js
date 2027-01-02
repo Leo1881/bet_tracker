@@ -1,7 +1,7 @@
 const snapshots = require("./backend/inputSnapshots.cjs");
 const {accuracyFilters, buildPredictionAccuracy} = require("./backend/predictionAccuracy.cjs");
 const {evaluateRecommendation} = require("./backend/recommendationSettlement.cjs");
-const {confirmedFixture, originalPrediction, fixtureJoin, betslipJoin, projectBetslip, accuracyFixtures, settledProspective, projectFixture} = require("./backend/fixturePersistence.cjs");
+const {isVoid, voidSQL, settledSQL, confirmedFixture, originalPrediction, fixtureJoin, betslipJoin, projectBetslip, accuracyFixtures, settledProspective, projectFixture} = require("./backend/fixturePersistence.cjs");
 const express = require("express");
 const { Pool } = require("pg");
 const path = require("path");
@@ -929,7 +929,7 @@ app.get("/api/betslip-recommendations", async (req, res) => {
       const hs = row.actual_home_score != null ? Number(row.actual_home_score) : null;
       const as = row.actual_away_score != null ? Number(row.actual_away_score) : null;
       const primary = row.primary_recommendation ?? row.recommendation;
-      const evalRow = (rec) => evaluateRecommendation(rec, row.home_team, row.away_team, hs, as, row.actual_result);
+      const evalRow = (rec) => isVoid(row.actual_result) ? null : evaluateRecommendation(rec, row.home_team, row.away_team, hs, as, row.actual_result);
       const pCorrect = evalRow(primary);
       const sCorrect = evalRow(row.secondary_recommendation);
       const tCorrect = evalRow(row.tertiary_recommendation);
@@ -1147,8 +1147,31 @@ app.post("/api/betslip-recommendations/ai-opinion", async (req, res) => {
 });
 
 // Get distinct bet_ids for dropdown
+// Settlement belongs to the slip. Never clear or manufacture a shared fixture score.
+app.post("/api/betslip-recommendations/void", async (req, res) => {
+  const {id, bet_id, voided} = req.body ?? {};
+  if (!Number.isSafeInteger(id) || id < 1 || typeof bet_id !== "string" || !bet_id.trim() ||
+      typeof voided !== "boolean") return res.status(400).json({error: "Invalid betslip record."});
+  try {
+    const result = await pool.query(
+      `UPDATE betslip_recommendations SET actual_result=$3, result_updated_at=now(), updated_at=now()
+       WHERE id=$1 AND bet_id=$2 AND ${voided ? "NOT " + settledSQL : voidSQL}`,
+      [id, bet_id, voided ? "Void" : null]);
+    if (!result.rowCount) return res.status(409).json({error:"Record unavailable or already settled. Refresh this betslip."});
+    res.json({success:true});
+  } catch (error) {
+    res.status(500).json({error:error.message});
+  }
+});
+
 app.get("/api/betslip-recommendations/bet-ids", async (req, res) => {
   try {
+    if (req.query.status === "1") {
+      const {rows} = await pool.query(
+        `SELECT bet_id, count(*) FILTER (WHERE NOT ${settledSQL})::int AS pending
+         FROM betslip_recommendations GROUP BY bet_id ORDER BY bet_id DESC`);
+      return res.json(rows);
+    }
     const result = await pool.query(
       `SELECT DISTINCT bet_id FROM betslip_recommendations ORDER BY bet_id DESC`
     );
@@ -1167,7 +1190,7 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
       return res.status(400).json({ error: "Invalid request: need bet_id and results array" });
     }
     const rows = await pool.query(
-      `SELECT id, fixture_id, to_char(date, 'YYYY-MM-DD') AS date, bet_id, country, league, bet_type, bet_selection, team_included, home_team, away_team,
+      `SELECT id, fixture_id, actual_result, ${settledSQL} AS settled, to_char(date, 'YYYY-MM-DD') AS date, bet_id, country, league, bet_type, bet_selection, team_included, home_team, away_team,
         (SELECT original_prediction->>'team_category' FROM recommendation_fixtures f WHERE f.id=r.fixture_id) AS team_category
         FROM betslip_recommendations r WHERE bet_id = $1 ORDER BY id`,
       [bet_id]
@@ -1242,13 +1265,14 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
       const val = (resVal !== undefined && resVal !== null && String(resVal).trim() !== "") ? String(resVal).trim() : null;
       const hs = parseFinalScore(row.home_score ?? row.HOME_SCORE);
       const as = parseFinalScore(row.away_score ?? row.AWAY_SCORE);
-      if (!confirmedResult(val) || hs === null || as === null) continue;
+      const voided = isVoid(val);
+      if (voided ? (!home || !away) : (!confirmedResult(val) || hs === null || as === null)) continue;
       const rawDate = row.date ?? row.DATE;
       const date = normalizeFixtureDate(rawDate, bet_id);
       const match = {
         category: normalize(row.team_category ?? row.TEAM_CATEGORY),
         date, invalidDate: Boolean(String(rawDate ?? "").trim() && !date), home, away, country: normalize(row.country ?? row.COUNTRY),
-        league: normalize(row.league ?? row.LEAGUE), result: val, home_score: hs, away_score: as,
+        league: normalize(row.league ?? row.LEAGUE), result: voided ? "Void" : val, home_score: voided ? null : hs, away_score: voided ? null : as,
       };
       rowsWithResult++;
       if (!resultMap.has(key)) resultMap.set(key, []);
@@ -1287,7 +1311,11 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
     let conflicts = 0;
     const unmatched = [];
     const matchTrace = [];
+    const outstandingOnly = req.body.outstandingOnly === true;
+    let considered = 0;
     for (const rec of rows.rows) {
+      if (isVoid(rec.actual_result) || (outstandingOnly && rec.settled)) continue;
+      considered++;
       const key = [
         normalize(rec.country),
         normalize(rec.league),
@@ -1323,6 +1351,14 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
           dbCanonKey: `${canonicalTeam(rec.home_team)}|${canonicalTeam(rec.away_team)}`,
         });
       }
+      if (isVoid(actualResult)) {
+        const saved = await pool.query(
+          `UPDATE betslip_recommendations SET actual_result='Void', result_updated_at=now(), updated_at=now()
+           WHERE id=$1 AND NOT ${settledSQL}`, [rec.id]);
+        updated += saved.rowCount;
+        if (!saved.rowCount) conflicts++;
+        continue;
+      }
       if (actualResult) {
         const saved = await pool.query(
           `WITH final_score AS (
@@ -1341,11 +1377,11 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
              RETURNING id
            )
            UPDATE betslip_recommendations
-           SET actual_result = COALESCE(NULLIF(TRIM(actual_result), ''), $1),
+           SET actual_result = CASE WHEN ${settledSQL} THEN actual_result ELSE $1 END,
                actual_home_score = COALESCE(actual_home_score, CASE WHEN EXISTS (SELECT 1 FROM final_score) THEN $2::int END),
                actual_away_score = COALESCE(actual_away_score, CASE WHEN EXISTS (SELECT 1 FROM final_score) THEN $3::int END),
                result_updated_at = NOW(), updated_at = NOW()
-           WHERE id = $4 AND ($2::int IS NULL OR $3::int IS NULL OR EXISTS (SELECT 1 FROM final_score))`,
+           WHERE id = $4 AND NOT (${voidSQL}) AND ($2::int IS NULL OR $3::int IS NULL OR EXISTS (SELECT 1 FROM final_score))`,
           [actualResult, actualHomeScore, actualAwayScore, rec.id, rec.fixture_id],
         );
         updated += saved.rowCount;
@@ -1357,7 +1393,7 @@ app.post("/api/betslip-recommendations/compare", async (req, res) => {
       bet_id,
       updated,
       conflicts,
-      total: rows.rows.length,
+      total: considered,
       debug: {
         sampleSheet1: sampleResults,
         sampleDb,

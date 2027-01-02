@@ -59,7 +59,7 @@ test("validates filters and paginates details without changing aggregate counts"
 
 test("scores alone cannot settle a pick and a confirmed duplicate counts once", () => {
   const live = fixture("live", "Over 1.5", {actual_result: "", fixture_home_score: 1});
-  for (const actual_result of [null, "", "Pending", "Live", "Void", "Cancelled"]) {
+  for (const actual_result of [null, "", "Pending", "Live", "Cancelled"]) {
     const report = buildPredictionAccuracy([{...live, actual_result}], accuracyFilters({}));
     assert.equal(report.primary.pending, 1);
     assert.equal(report.primary.total, 0);
@@ -113,4 +113,18 @@ test("missed opportunities use unique original AVOIDs, confirmed scores and sepa
   assert.equal(stats.missed[0].reason,"Below minimum");
   assert.equal(stats.engines[0].name,"v6");
   assert.equal(stats.markets[0].name,"X2");
+});
+
+test("void slips contribute no pending picks or missed opportunities even with a shared score", () => {
+  const {projectBetslip} = require("./fixturePersistence.cjs");
+  const voided = fixture(1,"Home Win",{actual_result:"Void",fixture_confirmed:true});
+  const postponed = fixture(2,"AVOID",{actual_result:" POSTPONED ",bet_selection:"1X"});
+  assert.equal(projectBetslip(voided).actual_home_score,null);
+  assert.equal(projectBetslip(voided).actual_result,"Void");
+  const report = buildPredictionAccuracy([voided,postponed],accuracyFilters({}));
+  assert.equal(report.primary.pending,0);
+  assert.equal(report.primary.total,0);
+  assert.equal(report.opportunities.avoids,0);
+  const other = fixture(1,"Home Win",{fixture_confirmed:true});
+  assert.equal(buildPredictionAccuracy([voided,other],accuracyFilters({})).primary.total,1);
 });

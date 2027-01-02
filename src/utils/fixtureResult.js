@@ -16,6 +16,6 @@ export function sheetHistoryRow(row) {
   const result = String(row.RESULT ?? "").trim();
   if (confirmedResult(result) && parseFinalScore(row.HOME_SCORE) !== null &&
       parseFinalScore(row.AWAY_SCORE) !== null) return {...row, RESULT: result};
-  const excluded = /^(void(ed)?|cancelled|canceled|push(ed)?|refund(ed)?)$/i.test(result);
+  const excluded = /^(void(ed)?|postponed|cancelled|canceled|push(ed)?|refund(ed)?)$/i.test(result);
   return {...row, HOME_SCORE: null, AWAY_SCORE: null, RESULT: excluded ? result : ""};
 }

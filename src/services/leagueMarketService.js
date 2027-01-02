@@ -3,7 +3,7 @@ import { normalizeMarket } from "./dashboardService";
 const norm = value => String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
 export function historicalSelection(row) {
-  if (/^(void(ed)?|cancelled|canceled|push(ed)?|refund(ed)?|pending)$/.test(norm(row.RESULT))) return null;
+  if (/^(void(ed)?|postponed|cancelled|canceled|push(ed)?|refund(ed)?|pending)$/.test(norm(row.RESULT))) return null;
   const {family, selection} = normalizeMarket(row);
   if (family === "Straight Win" && ["Home", "Away", "Draw"].includes(selection)) {
     return selection === "Draw" ? selection : selection + " Win";
